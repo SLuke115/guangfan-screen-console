@@ -1,0 +1,186 @@
+'use strict';
+const $ = id => document.getElementById(id);
+let csrf='',library={media:[],trash:[],devices:[],jobs:[]},selected=null,view='playback',accountKey='';
+let refreshing=false,uploading=false,uploadId=null,pairDeviceCount=null,listSignature='';
+let queueOrder=[],queueChecked=new Set(),queueInitialized=false,queueSignature='',queueCustomized=false;
+let quickPlayVisible=false,sizeSwitching=false,controlling=false;
+const outputSizes=['800x1280','1280x800'];
+const marked=new Set();
+const labels={ready:'可用',error:'处理失败',processing:'等待或正在由连接助手处理',queued:'等待连接助手处理',waiting_assistant:'等待连接助手上线',receiving:'接收中',deleted:'已删除',deleting:'正在删除设备文件',delete_error:'设备删除未完成',restoring:'正在恢复设备文件',restore_error:'设备恢复未完成'};
+async function api(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json','X-CSRF-Token':csrf}:{},body:body?JSON.stringify(body):undefined});
+  const value=await r.json();
+  if(!r.ok){if(r.status===401&&csrf){csrf='';clearPreview();$('app').hidden=true;$('login').hidden=false;}throw Error(value.error||'请求失败');}return value;
+}
+function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>{$('toast').hidden=true;},5500);}
+function ask(message){return new Promise(resolve=>{const previous=document.activeElement;$('confirmation-message').textContent=message;$('confirmation').hidden=false;$('confirmation-cancel').focus();function finish(answer){$('confirmation').hidden=true;$('confirmation').onkeydown=null;previous?.focus();resolve(answer);}$('confirmation-ok').onclick=()=>finish(true);$('confirmation-cancel').onclick=()=>finish(false);$('confirmation').onkeydown=e=>{if(e.key==='Escape')finish(false);if(e.key==='Tab'){e.preventDefault();(document.activeElement===$('confirmation-cancel')?$('confirmation-ok'):$('confirmation-cancel')).focus();}};});}
+function device(){return library.devices.find(d=>d.id===$('devices').value);}
+function usb(){return !!(device()?.online&&device()?.status?.connected);}
+function busy(){return controlling||library.jobs.some(j=>j.device===device()?.id&&['queued','running'].includes(j.state));}
+function size(bytes){return (Number(bytes||0)/1024/1024).toFixed(1)+' MB';}
+function itemInfo(item){return (item.kind==='image'?'图片':'视频')+(Number(item.width)>0&&Number(item.height)>0?' · '+item.width+' × '+item.height:'')+(item.kind==='video'&&Number(item.duration)>0?' · '+Number(item.duration).toFixed(1)+' 秒':'')+' · '+size(item.bytes);}
+function fromPath(path){return library.media.find(m=>m.id===path?.split('/').pop()?.replace(/^cloud-/,'').replace(/\.(mp4|png)$/,'')||(m.legacy_remote&&m.legacy_remote===path));}
+function currentItem(){return library.media.find(m=>m.id===device()?.status?.mediaId)||fromPath(device()?.status?.path);}
+function currentIds(){return [currentItem()?.id,device()?.status?.paused,device()?.status?.loopWaiting];}
+function element(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
+function clearPreview(){selected=null;quickPlayVisible=false;renderQuickPlay();$('preview').pause();$('preview').removeAttribute('src');$('preview').load();$('preview').hidden=true;$('preview-image').hidden=true;$('preview-image').removeAttribute('src');$('preview-empty').hidden=false;$('selected-title').textContent='预览下一段画面';$('selected-detail').textContent='';$('selected-meta').textContent='';}
+function choose(item,userInitiated=true){
+  if(item.state!=='ready')return;clearPreview();selected=item.id;if(accountKey)localStorage.setItem(accountKey+':selected',selected);$('selected-title').textContent=item.title;$('selected-detail').textContent=item.detail||'';$('selected-meta').textContent=itemInfo(item);$('preview-empty').hidden=true;
+  const image=item.kind==='image';$('preview-image').hidden=!image;$('preview').hidden=image;
+  $('preview').closest('.preview').classList.toggle('landscape',Number(item.width)>Number(item.height));
+  if(image)$('preview-image').src='/api/media/'+item.id+'/image';else $('preview').src='/api/media/'+item.id+'/video';if(userInitiated)quickPlayVisible=true;renderLists();renderDevice();
+}
+function setView(next){if(!['all','video','image','manage','playback'].includes(next))next='playback';view=next;history.replaceState(null,'','#'+next);listSignature='';renderLists();renderDevice();}
+function renderLists(){
+  for(const type of ['all','video','image'])$('count-'+type).textContent=library.media.filter(m=>type==='all'||m.kind===type).length;
+  $('count-trash').textContent=library.trash.length;
+  document.querySelectorAll('[data-view]').forEach(node=>{const active=node.dataset.view===view;node.classList.toggle('active',active);node.setAttribute('aria-current',active?'page':'false');});
+  $('workspace').dataset.view=view;
+  $('page-title').textContent={playback:'屏幕播放管理',all:'全部素材',video:'视频素材',image:'图片素材',manage:'删除与恢复内容'}[view];
+  $('page-description').textContent=view==='playback'?'播放、轮播与循环设置，集中管理。':view==='manage'?'设备文件与素材库管理，备份可恢复。':'选择素材，预览后发送到屏幕。';
+  $('browse').hidden=['manage','playback'].includes(view);$('management').hidden=view!=='manage';$('playback').hidden=view!=='playback';$('current-content').hidden=view!=='playback';document.querySelector('.upload-box').hidden=view==='playback';
+  const signature=JSON.stringify([library.media,library.trash,selected,view,currentIds()]);if(signature===listSignature)return;listSignature=signature;
+  if(view==='manage'){renderManagement();return;}
+  if(view==='playback'){renderQueue();return;}
+  $('view-title').textContent={all:'全部素材',video:'视频',image:'图片'}[view];const items=library.media.filter(m=>view==='all'||m.kind===view);
+  $('count').textContent=items.length+' 项素材';$('empty').hidden=items.length>0;const grid=$('media-grid');grid.replaceChildren();
+  for(const item of items){
+    const card=element('article',undefined,'media-card'+(selected===item.id?' selected':'')+(currentItem()?.id===item.id?' current':''));const button=element('button',undefined,'media-choice');button.disabled=item.state!=='ready';button.setAttribute('aria-label','预览 '+item.title+(item.detail?'，'+item.detail:''));button.setAttribute('aria-pressed',String(selected===item.id));
+    if(item.state==='ready'){const img=element('img');img.src='/api/media/'+item.id+'/thumb';img.alt=item.title;img.loading='lazy';img.classList.toggle('landscape',Number(item.width)>Number(item.height));button.append(img);}else button.append(element('div',labels[item.state]||item.state,'card-placeholder'));
+    const meta=element('div',undefined,'media-meta');if(currentItem()?.id===item.id)meta.append(element('span',device()?.status?.paused?'设备已暂停':device()?.status?.kind==='image'?'设备正在展示':'设备正在播放','on-screen'));meta.append(element('strong',item.title),element('small',item.state==='ready'?itemInfo(item):item.error||labels[item.state]));if(item.detail)meta.append(element('small',item.detail));button.append(meta);button.onclick=()=>{choose(item);if(window.matchMedia('(max-width:760px)').matches)setView('playback');};button.dataset.mediaId=item.id;card.append(button);
+    if(!item.protected&&['ready','error'].includes(item.state)){const remove=element('button','管理 / 删除','delete');remove.onclick=()=>{if(!marked.has(item.id)&&marked.size>=100){toast('每批最多选择 100 项内容，请先处理当前批次。');setView('manage');return;}marked.add(item.id);setView('manage');};card.append(remove);}grid.append(card);
+  }
+}
+function updateMarked(){
+  const eligible=library.media.filter(m=>!m.protected&&['ready','error'].includes(m.state));for(const id of marked)if(!eligible.some(m=>m.id===id))marked.delete(id);
+  $('select-all').checked=eligible.length>0&&eligible.every(m=>marked.has(m.id));$('select-all').indeterminate=marked.size>0&&!$('select-all').checked;
+  $('delete-selected').textContent='删除选中内容'+(marked.size?'（'+marked.size+'）':'');$('delete-selected').disabled=marked.size===0||marked.size>100||busy();
+}
+function renderManagement(){
+  const list=$('manage-list');list.replaceChildren();
+  for(const item of library.media){
+    const row=element('div',undefined,'manage-row'),input=element('input');input.type='checkbox';input.checked=marked.has(item.id);input.disabled=!!item.protected||!['ready','error'].includes(item.state);input.setAttribute('aria-label','选择 '+item.title);
+    input.onchange=()=>{if(input.checked){if(marked.size>=100){input.checked=false;toast('每批最多选择 100 项内容，请分批删除。');return;}marked.add(item.id);}else marked.delete(item.id);updateMarked();};const label=element('label');label.append(input);if(item.state==='ready'){const img=element('img');img.src='/api/media/'+item.id+'/thumb';img.alt='';img.loading='lazy';label.append(img);}const info=element('div');info.append(element('strong',item.title),element('small',item.detail||''),element('small',itemInfo(item)+(item.protected?' · 系统图片保留':' · '+labels[item.state])));label.append(info);row.append(label);list.append(row);
+  }
+  if(!library.media.length)list.append(element('p','没有可管理的素材','muted'));
+  const trash=$('trash-list');trash.replaceChildren();$('trash-count').textContent=library.trash.length+' 项';
+  for(const item of library.trash){const row=element('div',undefined,'manage-row'),info=element('div');info.append(element('strong',item.title),element('small',item.detail||''),element('small',itemInfo(item)),element('small',labels[item.state]+(item.deleted_at?' · '+new Date(item.deleted_at*1000).toLocaleString('zh-CN'):'')+' · 备份保留'+(item.error?' · '+item.error:'')));row.append(info);const restore=element('button','恢复');restore.setAttribute('aria-label','恢复 '+item.title+(item.detail?'，'+item.detail:''));restore.disabled=!['deleted','delete_error','restore_error'].includes(item.state)||busy();restore.onclick=()=>manage([item.id],true);row.append(restore);trash.append(row);}
+  if(!library.trash.length)trash.append(element('p','回收站为空','muted'));updateMarked();
+}
+async function manage(ids,restore=false){
+  if(ids.length>100){toast('每批最多选择 100 项内容，请分批操作。');return;}
+  const withDevice=$(restore?'restore-on-device':'delete-on-device').checked;if(withDevice&&!usb()){toast('设备离线，可连接后操作，或取消设备选项仅管理素材库。');return;}
+  const message=restore?'恢复所选素材'+(withDevice?'并传回设备？':'到素材库？'):'删除 '+ids.length+' 项素材'+(withDevice?'，并删除设备上的对应文件？正在播放的所选内容将停止。':'，仅移入素材库回收站？')+'备份将保留，可从回收站恢复。';if(!await ask(message))return;
+  try{await api(restore?'/api/restore':'/api/delete',{mediaIds:ids,deviceId:withDevice?device().id:''});ids.forEach(id=>marked.delete(id));await refresh();toast(withDevice?'设备任务已提交，可查看执行状态。':restore?'已恢复到素材库':'已移入回收站');}catch(e){toast(e.message);}
+}
+function saveQueue(){queueCustomized=true;if(accountKey)localStorage.setItem(accountKey+':queue',JSON.stringify({order:queueOrder,checked:[...queueChecked]}));queueSignature='';renderQueue();}
+function reconcileQueue(){const ids=library.media.filter(m=>m.kind==='video'&&m.state==='ready').map(m=>m.id);if(!queueInitialized||!queueCustomized){queueOrder=ids;queueChecked=new Set(ids.length<=100?ids:[]);queueInitialized=true;}else{queueOrder=queueOrder.filter(id=>ids.includes(id));for(const id of ids)if(!queueOrder.includes(id))queueOrder.push(id);queueChecked=new Set([...queueChecked].filter(id=>ids.includes(id)));}}
+function renderQueue(){
+  const enabled=usb()&&!busy();$('queue-play').disabled=!enabled||queueChecked.size===0||queueChecked.size>100;$('queue-count').textContent=queueChecked.size+' / '+queueOrder.length+' 段视频'+(queueOrder.length>100?' · 每批最多 100 段':'');$('queue-select-all').disabled=busy();$('queue-select-all').checked=queueOrder.length>0&&queueOrder.every(id=>queueChecked.has(id));$('queue-select-all').indeterminate=queueChecked.size>0&&!$('queue-select-all').checked;
+  const key=JSON.stringify([queueOrder,[...queueChecked],selected,currentIds(),library.jobs,enabled]);if(key===queueSignature)return;queueSignature=key;
+  const list=$('playback-queue');list.replaceChildren();
+  queueOrder.forEach((id,index)=>{const item=library.media.find(m=>m.id===id);if(!item)return;const row=element('div',undefined,'queue-row'+(currentItem()?.id===id?' current':''));const check=element('input');check.type='checkbox';check.checked=queueChecked.has(id);check.disabled=busy();check.setAttribute('aria-label','轮播选择 '+item.title+(item.detail?'，'+item.detail:''));check.onchange=()=>{if(check.checked){if(queueChecked.size>=100){check.checked=false;toast('每个轮播列表最多 100 段视频');return;}queueChecked.add(id);}else queueChecked.delete(id);saveQueue();};row.append(check,element('span',String(index+1),'queue-index'));const select=element('button',undefined,'queue-choice');select.setAttribute('aria-label','预览 '+item.title+(item.detail?'，'+item.detail:''));const img=element('img');img.src='/api/media/'+id+'/thumb';img.alt='';img.loading='lazy';select.append(img);const info=element('div');info.append(element('strong',item.title),element('small',item.detail||itemInfo(item)));if(currentItem()?.id===id)info.append(element('small',device()?.status?.paused?'设备已暂停':'设备正在播放','on-screen'));select.append(info);select.onclick=()=>choose(item);row.append(select);const moves=element('div',undefined,'queue-moves');for(const [label,delta] of [['上移',-1],['下移',1]]){const move=element('button',label);move.setAttribute('aria-label',item.title+' '+label);move.disabled=busy()||index+delta<0||index+delta>=queueOrder.length;move.onclick=()=>{[queueOrder[index],queueOrder[index+delta]]=[queueOrder[index+delta],queueOrder[index]];saveQueue();};moves.append(move);}row.append(moves);list.append(row);});
+  if(!queueOrder.length)list.append(element('p','上传视频后，可以在这里管理轮播列表。','muted'));
+  const history=$('job-history');history.replaceChildren();const actionNames={play:'视频播放',image:'图片展示',playlist:'自动轮播',pause:'暂停',resume:'继续',stop:'停止',volume:'音量',loop:'循环设置',loopGap:'照片停留',delete:'删除内容',restore:'恢复内容',refresh:'刷新连接',displaySize:'屏幕方向'};
+  for(const job of library.jobs){const row=element('div',undefined,'manage-row'),info=element('div');info.append(element('strong',actionNames[job.action]||job.action),element('small',library.media.find(m=>m.id===job.media)?.title||job.result?.error||''));row.append(info,element('span',{queued:'等待执行',running:'正在执行',done:'已完成',error:'未完成'}[job.state]||job.state,'pill'+(job.state==='error'?' error':'')));history.append(row);}if(!library.jobs.length)history.append(element('p','暂无操作记录','muted'));
+}
+function renderDevice(){
+  const d=device(),connected=usb(),pending=busy(),status=d?.status||{};
+  $('connection-badge').textContent=connected?'已连接':d?.online?'USB 未连接':d?'助手离线':'未绑定';$('device-status').textContent=d?(connected?'光帆映射连接助手与屏幕均在线。电脑需保持开机联网。':d.online?status.error||'请用 USB 数据线连接屏幕。':'连接助手离线，请在电脑运行光帆映射连接助手。'):'电脑保持开机联网，用 USB 连接屏幕，再运行连接助手并配对。';
+  $('header-device').textContent=$('connection-badge').textContent;$('header-device').classList.toggle('error',!connected);if($('device-settings').dataset.device!==String(d?.id||'')){$('device-settings').dataset.device=String(d?.id||'');$('device-settings').open=!d;}
+  const choice=library.media.find(m=>m.id===selected);$('send').disabled=!connected||!choice||pending;$('send').textContent=choice?.kind==='image'?'显示这张图片':'发送视频到设备';
+  for(const id of ['pause','resume','stop','playlist','loop','photo-gap','save-gap','volume','refresh-device'])$(id).disabled=!connected||pending;
+  $('playlist').disabled||=!library.media.some(m=>m.kind==='video'&&m.state==='ready');$('pause').disabled||=status.kind!=='video'||status.paused;$('resume').disabled||=status.kind!=='video'||!status.paused;$('stop').disabled||=status.kind!=='video'&&!status.loopWaiting;$('unpair').hidden=!d;$('refresh-device').disabled=pending;
+  if(connected&&!pending){if(typeof status.loop==='boolean')$('loop').checked=status.loop;if(typeof status.loopGapSeconds==='number'){$('photo-gap').checked=status.loopGapSeconds>0;if(status.loopGapSeconds>0&&accountKey&&localStorage.getItem(accountKey+':gap')!==String(status.loopGapSeconds))localStorage.setItem(accountKey+':gap',String(status.loopGapSeconds));if(status.loopGapSeconds>0&&document.activeElement!==$('gap-seconds'))$('gap-seconds').value=status.loopGapSeconds;}if(typeof status.volume==='number'&&document.activeElement!==$('volume'))$('volume').value=status.volume;}
+  $('gap-setting').hidden=!$('photo-gap').checked;$('volume-value').textContent=$('volume').value;const current=currentItem();
+  const badge=!connected?'未连接':status.loopWaiting?'照片停留中':status.paused?'已暂停':status.kind==='video'?'视频播放中':'图片展示中';$('current-badge').textContent=$('playback-badge').textContent=badge;
+  $('current-title').textContent=current?.title||(connected?'设备当前内容未在素材库中':d?'等待屏幕连接':'还没有绑定屏幕');$('current-detail').textContent=(current?.detail||'')+(!connected?(current?' · 最近确认的内容':'电脑运行连接助手并通过 USB 连接屏幕后，才能读取和控制播放。'):'');$('select-current').disabled=!current;
+  const readyVideos=library.media.filter(m=>m.kind==='video'&&m.state==='ready');const overPlaylistLimit=readyVideos.length>100;$('playlist').disabled||=overPlaylistLimit;$('playlist-limit-note').hidden=!overPlaylistLimit;$('playlist-batch').hidden=!overPlaylistLimit;$('playlist-status').textContent=status.playlistActive?'自动轮播 · '+(Number(status.playlistIndex||0)+1)+' / '+(status.playlistPaths?.length||0)+' 段视频 · '+(status.loop===false?'播完停止':'持续循环'):'单个素材播放 · 素材库共 '+readyVideos.length+' 段视频';
+  $('loop-label').textContent=status.playlistActive?'轮播列表循环':'单视频循环播放';$('playlist').textContent=overPlaylistLimit?'全部轮播超过 100 段上限':status.playlistActive?'重新开始全部视频轮播':'全部视频自动轮播';
+  const next=fromPath(status.nextPath);$('photo-gap-note').textContent=status.loopWaiting?'照片还将停留约 '+(status.remainingSeconds??0)+' 秒，随后播放'+(next?'「'+next.title+'」':'下一段视频'):status.loopGapSeconds>0?'循环之间显示背景照片。关闭开关后直接继续视频。':status.repeatInPlace&&status.loop?'单视频持续循环，循环之间不展示照片。':'照片停留已关闭。';
+  $('now-playing').textContent=connected?(status.playing?'设备正在播放：':status.paused?'设备已暂停：':status.kind==='image'?'设备正在显示：':'设备当前内容：')+(current?.title||'设备已有内容')+(status.playlistActive?' · 视频轮播':''):'';
+  const job=library.jobs.find(j=>j.device===d?.id),stateLabels={queued:'等待连接助手接收',running:'正在执行设备操作',done:'设备操作成功',error:'设备操作失败'};$('job-status').textContent=job?stateLabels[job.state]+(job.result?.error?'：'+job.result?.error:''):'';if(view==='manage')updateMarked();if(view==='playback')renderQueue();renderSize();renderQuickPlay();
+}
+async function refresh(){
+  if(!csrf||refreshing)return;refreshing=true;
+  try{library=await api('/api/library');const old=$('devices').value,ids=library.devices.map(d=>d.id).join(',');if($('devices').dataset.ids!==ids){$('devices').dataset.ids=ids;$('devices').replaceChildren();for(const d of library.devices){const option=element('option',d.name);option.value=d.id;$('devices').append(option);}if(!library.devices.length){const option=element('option','尚未绑定设备');option.value='';$('devices').append(option);}else if(library.devices.some(d=>d.id===old))$('devices').value=old;}
+    reconcileQueue();if(selected&&!library.media.some(m=>m.id===selected&&m.state==='ready'))clearPreview();if(!selected){const saved=accountKey&&localStorage.getItem(accountKey+':selected');const first=library.media.find(m=>m.id===saved&&m.state==='ready')||currentItem()||library.media.find(m=>m.state==='ready');if(first)choose(first,false);}const upload=library.media.find(m=>m.id===uploadId);if(upload){$('upload-progress').removeAttribute('value');$('upload-progress').hidden=true;$('upload-message').textContent=upload.state==='ready'?'全屏素材处理完成，可预览并发送。':upload.state==='error'?upload.error||'连接助手处理失败，请重新上传。':['processing','queued','waiting_assistant'].includes(upload.state)?'原文件已保留，等待连接助手接收或处理。助手在线后会自动继续。':labels[upload.state]||upload.state;}
+    if(pairDeviceCount!==null&&library.devices.length>pairDeviceCount){$('pair-info').hidden=true;$('pair-code').textContent='';pairDeviceCount=null;}renderLists();renderDevice();
+  }catch(e){toast(e.message);}finally{refreshing=false;}
+}
+async function enter(){const me=await api('/api/me');csrf=me.csrf;accountKey='screen-cloud:'+me.owner;const savedGap=Number(localStorage.getItem(accountKey+':gap'));if(Number.isInteger(savedGap)&&savedGap>=1&&savedGap<=120)$('gap-seconds').value=savedGap;try{const saved=JSON.parse(localStorage.getItem(accountKey+':queue')||'null');if(saved&&Array.isArray(saved.order)&&Array.isArray(saved.checked)){queueOrder=saved.order;queueChecked=new Set(saved.checked.length<=100?saved.checked:[]);queueCustomized=true;queueInitialized=true;}}catch{/* Ignore malformed local preferences. */}$('account-name').textContent=me.name;const savedSize=localStorage.getItem(accountKey+':outputSize');if(outputSizes.includes(savedSize))$('upload-size').value=savedSize;$('login').hidden=true;$('app').hidden=false;view=location.hash.slice(1)||'playback';if(!['all','video','image','manage','playback'].includes(view))view='playback';await refresh();}
+async function control(action,extra={}){if(controlling)return;controlling=true;renderDevice();try{await api('/api/control',{deviceId:device()?.id,action,...extra});await refresh();}catch(e){toast(e.message);await refresh();}finally{controlling=false;renderDevice();}}
+document.querySelectorAll('[data-view]').forEach(node=>node.onclick=()=>setView(node.dataset.view));$('devices').onchange=renderDevice;
+$('pair-device').onclick=async()=>{try{const p=await api('/api/pair',{});pairDeviceCount=library.devices.length;$('pair-code').textContent=p.code;$('pair-info').hidden=false;}catch(e){toast(e.message);}};
+$('unpair').onclick=async()=>{if(!await ask('解除这台设备的绑定？助手将无法继续接收任务。'))return;try{await api('/api/unpair',{deviceId:device().id});await refresh();}catch(e){toast(e.message);}};
+function playSelected(){const choice=library.media.find(m=>m.id===selected);if(!choice||!usb()||busy())return;return control(choice.kind==='image'?'image':'play',{mediaId:selected,volume:Number($('volume').value),loop:$('loop').checked});}
+$('send').onclick=playSelected;for(const action of ['pause','resume','stop'])$(action).onclick=()=>control(action);
+$('playlist').onclick=()=>{if(library.media.filter(m=>m.kind==='video'&&m.state==='ready').length>100){toast('单次轮播最多 100 段视频，请在轮播列表中分批选择。');return;}control('playlist',{volume:Number($('volume').value),loop:$('loop').checked});};$('playlist-batch').onclick=()=>{setView('playback');$('queue-select-all').focus();};$('loop').onchange=()=>control('loop',{loop:$('loop').checked});
+$('queue-select-all').onchange=()=>{if($('queue-select-all').checked&&queueOrder.length>100){$('queue-select-all').checked=false;toast('共有 '+queueOrder.length+' 段视频，单次最多选择 100 段，请逐项勾选并分批轮播。');renderQueue();return;}queueChecked=$('queue-select-all').checked?new Set(queueOrder):new Set();saveQueue();};$('queue-play').onclick=()=>control('playlist',{mediaIds:queueOrder.filter(id=>queueChecked.has(id)),volume:Number($('volume').value),loop:$('loop').checked});$('select-current').onclick=()=>{const item=currentItem();if(item)choose(item);};$('show-all').onclick=()=>setView('all');
+function saveGap(){const seconds=$('photo-gap').checked?Number($('gap-seconds').value):0;if(!Number.isInteger(seconds)||seconds<0||seconds>120||($('photo-gap').checked&&seconds===0)){toast('停留时间为 1–120 秒');return;}control('loopGap',{seconds});}
+$('photo-gap').onchange=()=>{$('gap-setting').hidden=!$('photo-gap').checked;saveGap();};$('save-gap').onclick=saveGap;
+$('volume').oninput=()=>{$('volume-value').textContent=$('volume').value;};$('volume').onchange=()=>control('volume',{volume:Number($('volume').value)});$('refresh-device').onclick=()=>usb()?control('refresh'):refresh();
+$('select-all').onchange=()=>{const check=$('select-all').checked,eligible=library.media.filter(m=>!m.protected&&['ready','error'].includes(m.state));if(check&&eligible.length>100){toast('共有 '+eligible.length+' 项可删除内容，每批最多选择 100 项，请逐项勾选并分批删除。');updateMarked();return;}marked.clear();if(check)eligible.forEach(m=>marked.add(m.id));listSignature='';renderLists();};$('delete-selected').onclick=()=>manage([...marked]);
+
+function renderSize(){
+  const d=device(),display=d?.status?.display;
+  const actual=outputSizes.includes(display?.size)?display.size:outputSizes.includes(d?.status?.displaySize)?d.status.displaySize:null;
+  document.querySelectorAll('[data-size]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(actual===button.dataset.size));
+    button.disabled=!usb()||busy()||sizeSwitching||(!display?.available&&!actual);
+  });
+  $('sidebar-size').textContent=actual?actual.replace('x',' × ')+(actual==='1280x800'?' 横屏':' 竖屏'):'800 × 1280 / 1280 × 800';
+  $('size-status').textContent=sizeSwitching?'屏幕方向任务正在提交…':actual?'当前 '+actual.replace('x',' × ')+(actual==='1280x800'?' 横屏，请将屏幕横放。':' 竖屏，请将屏幕竖放。')+'已有素材保留原尺寸。':usb()?(display?.error||'助手尚未提供方向控制，请更新连接助手。'):'连接屏幕后可切换方向。已有素材保留原尺寸。';
+  $('upload-size').disabled=uploading;
+  const mismatch=actual&&actual!==$('upload-size').value;
+  $('upload-size-note').textContent=mismatch?'播放前，请将屏幕方向切换为 '+$('upload-size').value.replace('x',' × ')+'。':'视频与图片按所选规格等比铺满，不拉伸。';
+}
+function renderQuickPlay(){
+  const choice=library.media.find(m=>m.id===selected&&m.state==='ready');
+  const visible=quickPlayVisible&&Boolean(choice)&&view!=='manage'&&Boolean(csrf);
+  $('quick-play').hidden=!visible;document.body.classList.toggle('quick-play-open',visible);
+  if(!visible)return;
+  $('quick-play-thumb').src='/api/media/'+choice.id+'/thumb';$('quick-play-title').textContent=choice.title;$('quick-play-meta').textContent=itemInfo(choice);
+  $('quick-play-button').textContent=busy()?'正在执行…':choice.kind==='image'?'展示到屏幕':'播放到屏幕';
+  $('quick-play-button').disabled=!usb()||busy();$('quick-play-status').textContent=usb()?'':'连接屏幕并运行助手后可播放';
+}
+function closeQuickPlay(){quickPlayVisible=false;renderQuickPlay();document.querySelector('[data-media-id="'+selected+'"]')?.focus({preventScroll:true});}
+$('quick-play-button').onclick=playSelected;$('quick-play-close').onclick=closeQuickPlay;
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&quickPlayVisible)closeQuickPlay();});
+document.querySelectorAll('[data-size]').forEach(button=>button.onclick=async()=>{if(button.disabled)return;sizeSwitching=true;renderSize();try{await control('displaySize',{size:button.dataset.size});}finally{sizeSwitching=false;renderSize();}});
+$('upload-size').onchange=()=>{if(accountKey)localStorage.setItem(accountKey+':outputSize',$('upload-size').value);renderSize();};
+$('site-address').textContent=location.origin;
+function inspectFile(file,image){
+  return new Promise((resolve,reject)=>{
+    const objectUrl=URL.createObjectURL(file),media=document.createElement(image?'img':'video');
+    let settled=false;
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timeout);URL.revokeObjectURL(objectUrl);if(!image){media.removeAttribute('src');media.load();}error?reject(error):resolve();};
+    const timeout=setTimeout(()=>finish(image?Error('无法读取图片信息，请换一个可正常打开的文件后重试。'):null),10000);
+    media.onerror=()=>finish(image?Error('无法读取图片，请选择 JPG、PNG 或 WebP 文件。'):null);
+    if(image){media.onload=()=>finish(media.naturalWidth*media.naturalHeight>16000000?Error('图片不能超过 1600 万像素'):null);}
+    else{media.preload='metadata';media.onloadedmetadata=()=>finish(!Number.isFinite(media.duration)||media.duration<=0?null:media.duration>600?Error('支持 10 分钟以内的视频'):null);}
+    media.src=objectUrl;
+  });
+}
+$('upload-file').onchange=async()=>{
+  const file=$('upload-file').files[0];if(!file||uploading)return;
+  const image=/\.(png|jpe?g|webp)$/i.test(file.name),video=/\.(mp4|mov|webm)$/i.test(file.name);
+  if(!image&&!video){toast('请选择 MP4、MOV、WebM 视频或 JPG、PNG、WebP 图片');$('upload-file').value='';return;}
+  const limit=(image?30:90)*1024*1024;
+  if(!file.size||file.size>limit){toast('文件过大：图片上限 30 MB，视频上限 90 MB');$('upload-file').value='';return;}
+  uploadId=null;uploading=true;$('upload-file').disabled=true;$('choose-file').classList.add('disabled');renderSize();
+  $('upload-state').hidden=false;$('upload-progress').hidden=true;$('upload-message').textContent='正在检查素材信息…';
+  try{await inspectFile(file,image);}catch(error){$('upload-message').textContent=error.message;toast(error.message);finishUpload();return;}
+  const xhr=new XMLHttpRequest();$('upload-progress').hidden=false;$('upload-progress').value=0;$('upload-message').textContent='正在上传原文件到网站…';
+  xhr.open('POST','/api/upload');xhr.setRequestHeader('Content-Type','application/octet-stream');xhr.setRequestHeader('X-CSRF-Token',csrf);xhr.setRequestHeader('X-File-Name',encodeURIComponent(file.name));xhr.setRequestHeader('X-Output-Size',$('upload-size').value);
+  xhr.upload.onprogress=event=>{if(event.lengthComputable){$('upload-progress').value=event.loaded/event.total*100;$('upload-message').textContent='正在上传原文件 '+Math.round(event.loaded/event.total*100)+'%';}};
+  xhr.onload=async()=>{try{const result=JSON.parse(xhr.responseText);if(xhr.status>=400)throw Error(result.error||'上传失败');uploadId=result.id;$('upload-progress').hidden=true;$('upload-message').textContent='原文件已保留，等待连接助手处理。助手在线后会自动继续。';await refresh();}catch(error){$('upload-message').textContent=error.message;toast(error.message);}};
+  xhr.onerror=()=>{$('upload-message').textContent='上传中断，请检查网络后重新选择文件。';};xhr.onloadend=finishUpload;xhr.send(file);
+};
+function finishUpload(){uploading=false;$('upload-file').disabled=false;$('choose-file').classList.remove('disabled');$('upload-file').value='';renderSize();}
+(async()=>{
+  if($('cloud-root').dataset.authenticated!=='true')return;
+  $('mode').textContent='客户试用';
+  try{await enter();}catch(error){$('app').hidden=true;$('login').hidden=false;$('login-error').textContent=error.message||'请重新登录后进入工作台。';}
+})().catch(error=>toast(error.message));
+setInterval(refresh,3000);
