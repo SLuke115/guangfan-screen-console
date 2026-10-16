@@ -153,7 +153,8 @@ class CloudService {
   }
   status(body: Row): Row {
     const status = body.status ?? {};
-    if (!object(status) || JSON.stringify(status).length > 8000) fail(400, "状态数据无效");
+    // A complete 100-item board playlist must fit without hiding its order.
+    if (!object(status) || JSON.stringify(status).length > 16000) fail(400, "状态数据无效");
     return status;
   }
   async checkedDevice(owner: string, identity: unknown): Promise<Device> {

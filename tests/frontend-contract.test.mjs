@@ -10,7 +10,9 @@ const ids = new Set([...markup.matchAll(/id="([^"]+)"/g)].map(match => match[1])
 for (const [, id] of script.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(id), `Markup must supply ${id}`);
 assert.ok(!markup.includes('type="password"') && !script.includes('/api/login'));
 assert.ok(markup.includes('chatGPTSignInPath("/")') && markup.includes('chatGPTSignOutPath("/")'));
-assert.ok(markup.includes('准备中') && markup.includes('电脑保持开机联网'));
+assert.ok(markup.includes('准备中') && markup.includes('蓝牙配网') && markup.includes('连接公开平台'));
+assert.ok(markup.includes('本地 8 位配对码') && markup.includes('32 位云端绑定码') && markup.includes('10 分钟内有效'));
+assert.ok(markup.includes('USB 连接方式（兼容）') && markup.includes('/downloads/GuangfanConnector.zip'));
 assert.equal(createHash('sha256').update(readFileSync(new URL('public/logo.jpg', root))).digest('hex'), createHash('sha256').update(readFileSync(new URL('../../screen-android/android/res/drawable-nodpi/logo.jpg', root))).digest('hex'));
 
 const nodes = new Map();
@@ -30,14 +32,15 @@ class Node {
 }
 function get(id) { if (!nodes.has(id)) nodes.set(id, new Node(['devices', 'upload-size'].includes(id) ? 'select' : id === 'preview' ? 'video' : 'div')); return nodes.get(id); }
 for (const id of ids) get(id);
-get('cloud-root').dataset.authenticated = 'false'; get('upload-size').value = '800x1280'; get('volume').value = '25'; get('loop').checked = true; get('gap-seconds').value = '5';
+get('cloud-root').dataset.authenticated = 'false'; get('upload-size').value = '800x1280'; get('volume').value = '25'; get('loop').checked = true; get('gap-seconds').value = '5';get('delete-on-device').checked=true;get('restore-on-device').checked=true;get('copy-pair-code').disabled=true;
 const nav = ['playback', 'all', 'video', 'image', 'manage'].map(view => Object.assign(new Node('button'), { dataset: { view } }));
 const sizes = ['800x1280', '1280x800'].map(size => Object.assign(new Node('button'), { dataset: { size } }));
-const document = { getElementById: get, createElement: tag => new Node(tag), querySelectorAll: selector => selector === '[data-view]' ? nav : selector === '[data-size]' ? sizes : [], querySelector: selector => selector === '.upload-box' ? get('upload-box') : undefined, addEventListener() {}, body: new Node('body'), activeElement: null };
-const preferences = new Map(), calls = [], uploads = [];
+const document = { getElementById: get, createElement: tag => new Node(tag), querySelectorAll: selector => selector === '[data-view]' ? nav : selector === '[data-size]' ? sizes : selector === '[data-restore-id]' ? get('trash-list').children.flatMap(row => row.children.filter(child => child.dataset?.restoreId)) : [], querySelector: selector => selector === '.upload-box' ? get('upload-box') : undefined, addEventListener() {}, body: new Node('body'), activeElement: null };
+const preferences = new Map(), calls = [], uploads = [], copiedCodes = [];
+const cloudPairCode = 'ABCDEF0123456789ABCDEF0123456789';
 let remoteLibrary = { media: [], trash: [], devices: [], jobs: [] };
 class XHR { constructor() { this.upload = {}; this.headers = {}; uploads.push(this); } open(method, url) { this.method = method; this.url = url; } setRequestHeader(key, value) { this.headers[key] = value; } send(body) { this.body = body; } }
-const context = vm.createContext({ document, window: { matchMedia: () => ({ matches: false }) }, location: { origin: 'https://trial.example', hash: '' }, history: { replaceState() {} }, localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, String(value)) }, XMLHttpRequest: XHR, URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} }, fetch: async (path, options) => { calls.push({ path, options }); return { ok: true, status: 200, json: async () => path === '/api/library' ? remoteLibrary : { id: 'task-1' } }; }, setTimeout: () => 1, clearTimeout() {}, setInterval() {}, console });
+const context = vm.createContext({ document, window: { matchMedia: () => ({ matches: false }) }, location: { origin: 'https://trial.example', hash: '' }, history: { replaceState() {} }, localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, String(value)) }, XMLHttpRequest: XHR, URL: { createObjectURL: () => 'blob:fixture', revokeObjectURL() {} }, navigator: { clipboard: { writeText: async value => copiedCodes.push(value) } }, fetch: async (path, options) => { calls.push({ path, options }); return { ok: true, status: 200, json: async () => path === '/api/library' ? remoteLibrary : path === '/api/pair' ? { code: cloudPairCode, expiresIn: 600 } : { id: 'task-1' } }; }, setTimeout: () => 1, clearTimeout() {}, setInterval() {}, console });
 vm.runInContext(script, context);
 await Promise.resolve();
 assert.equal(calls.length, 0, 'Anonymous visitors must not call authenticated APIs');
@@ -49,6 +52,8 @@ assert.equal(get('quick-play').hidden, false);
 assert.equal(get('quick-play-button').textContent, '展示到屏幕');
 assert.equal(get('quick-play-button').disabled, false);
 assert.ok(get('preview-frame').classes.has('landscape'));
+assert.equal(get('connection-badge').textContent, 'USB 连接', 'Legacy assistants without transport keep USB compatibility');
+assert.ok(get('upload-help').textContent.includes('电脑保持开机联网'));
 exec("choose(library.media[1]);");
 assert.equal(get('quick-play-button').textContent, '播放到屏幕');
 exec("library.devices[0].online=false;renderDevice();");
@@ -88,6 +93,58 @@ uploads[0].status = 201;uploads[0].responseText = '{"id":"new-upload"}';await up
 assert.equal(get('upload-progress').hidden, true);
 assert.ok(get('upload-message').textContent.includes('等待连接助手'));
 assert.ok(!get('upload-message').textContent.includes('%'), 'Processing must not show invented percentage');
+
+// Wi-Fi readiness is distinct from a merely reachable network connection.
+exec("library=fixtures;library.devices[0].status.transport='wifi';library.devices[0].online=true;library.devices[0].status.connected=true;library.devices[0].status.kind='video';library.devices[0].status.paused=false;renderDevice();");
+assert.equal(get('connection-badge').textContent, 'Wi-Fi 云端连接');
+assert.equal(get('header-device').textContent, 'Wi-Fi 云端连接');
+assert.ok(!get('device-status').textContent.includes('电脑'));
+assert.ok(get('upload-help').textContent.includes('Wi-Fi'));
+assert.equal(get('pause').disabled, false);
+assert.ok(exec('processingMessage()').includes('等待屏幕'));
+exec("library.trash=[{...library.media[0],id:'deleted-photo',state:'deleted'}];marked.clear();marked.add(library.media[0].id);setView('manage');library.devices[0].status.connected=false;renderDevice();");
+assert.equal(get('connection-badge').textContent, '屏幕控制台离线');
+for(const id of ['send','playlist','pause','resume','stop','loop','photo-gap','save-gap','volume'])assert.equal(get(id).disabled,true,`Local-console failure disables ${id}`);
+assert.ok(sizes.every(button=>button.disabled));
+assert.equal(get('delete-selected').disabled,true);
+const restoreButton=get('trash-list').children[0].children.find(child=>child.dataset.restoreId);
+assert.equal(restoreButton.disabled,true,'Device restore must wait for the screen controller');
+const offlineRequestCount=calls.length;await exec("control('volume',{volume:50})");
+assert.equal(calls.length,offlineRequestCount,'Offline controls do not submit commands');
+get('delete-on-device').checked=false;get('delete-on-device').onchange();
+get('restore-on-device').checked=false;get('restore-on-device').onchange();
+assert.equal(get('delete-selected').disabled,false,'Cloud-only deletion remains available offline');
+assert.equal(restoreButton.disabled,false,'Cloud-only recovery remains available offline');
+get('delete-on-device').checked=true;get('restore-on-device').checked=true;
+exec("library.devices[0].status.connected=true;library.devices[0].online=false;renderDevice();");
+assert.equal(get('connection-badge').textContent,'屏幕离线');
+assert.equal(get('send').disabled,true,'A stale ready status cannot override offline heartbeat');
+exec("library.devices[0].online=true;renderDevice();");
+assert.equal(get('connection-badge').textContent,'Wi-Fi 云端连接');
+assert.equal(get('delete-selected').disabled,false);
+assert.equal(restoreButton.disabled,false);
+exec("library.devices[0].status.transport='usb';renderDevice();");
+assert.equal(get('connection-badge').textContent,'USB 连接');
+assert.ok(exec('processingMessage()').includes('连接助手'));
+exec("delete library.devices[0].status.transport;library.trash=[];marked.clear();setView('all');");
+
+// Generating and copying the cloud code never sends a local PIN or accesses a private IP.
+await get('pair-device').onclick();
+assert.equal(get('pair-code').textContent,cloudPairCode);
+assert.equal(get('copy-pair-code').disabled,false);
+assert.equal(get('pair-info').hidden,false);
+await get('copy-pair-code').onclick();
+assert.deepEqual(copiedCodes,[cloudPairCode]);
+const pairRequest=calls.find(call=>call.path==='/api/pair');
+assert.equal(pairRequest.options.headers['X-CSRF-Token'],'csrf-fixture');
+assert.deepEqual(JSON.parse(pairRequest.options.body),{});
+remoteLibrary={...fixtures,devices:[...fixtures.devices,{id:'new-wifi-screen',name:'新屏幕',online:true,status:{transport:'wifi',connected:true}}]};
+await exec('refresh()');
+assert.equal(get('pair-info').hidden,true,'Successful binding clears the one-time code');
+assert.equal(get('pair-code').textContent,'');
+assert.equal(get('copy-pair-code').disabled,true);
+assert.ok(calls.every(call=>call.path.startsWith('/api/')),'Browser requests remain same-origin cloud APIs');
+remoteLibrary=fixtures;
 
 // A 101-item library must require an explicit batch; never silently choose the first 100.
 context.largeLibrary = { ...fixtures, media: Array.from({ length: 101 }, (_, index) => ({ id: index.toString(16).padStart(32, '0'), kind: 'video', title: `视频 ${index + 1}`, state: 'ready', width: 800, height: 1280, bytes: 1024, duration: 10 })) };
@@ -133,4 +190,4 @@ assert.equal(get('playlist-limit-note').hidden, true);
 get('select-all').checked = true;get('select-all').onchange();
 assert.equal(exec('marked.size'), 100);
 assert.equal(get('delete-selected').disabled, false, 'Exactly 100 eligible items can be deleted');
-console.log('Frontend contract checks passed: guest auth, source logo, DOM IDs, preview/quick play, offline/busy states, queue persistence, size control, CSRF requests, upload limits/metadata/progress, 100-item batch boundaries.');
+console.log('Frontend contract checks passed: guest auth, source logo, DOM IDs, preview/quick play, offline/busy states, queue persistence, size control, CSRF requests, upload limits/metadata/progress, 100-item batch boundaries, Wi-Fi/USB readiness, cloud binding/copy.');

@@ -90,6 +90,17 @@ test("cloud API: owned records, leases, quotas, replay protection, jobs, and rel
     const paired = await value(await request("/api/agent/pair", { code: another.code }));
     secondBearer = { Authorization: `Bearer ${paired.token}` };
   });
+  await t.test("board status accepts a complete 100-item playlist and bounds excessive input", async () => {
+    const paths = Array.from({ length: 100 }, (_, i) => `/userdata/display-images/portrait-library-${String(i).padStart(32, "0")}.mp4`);
+    const status = { connected: true, transport: "wifi", path: paths[0], nextPath: paths[1],
+      playlistPaths: paths, volume: 25, loop: true, loopGapSeconds: 0, playlistActive: true,
+      playlistIndex: 0, display: { available: true, width: 800, height: 1280, size: "800x1280" } };
+    assert.ok(JSON.stringify(status).length > 8000);
+    assert.equal((await request("/api/agent/poll", { status }, bearer)).status, 200);
+    const stored = await value(await request("/api/library", undefined, alice));
+    assert.deepEqual(stored.devices.find(row => row.status.transport === "wifi").status.playlistPaths, status.playlistPaths);
+    assert.equal((await request("/api/agent/poll", { status: { note: "x".repeat(16000) } }, bearer)).status, 400);
+  });
   await t.test("upload validates names, sizes, quota, and ownership", async () => {
     const bytes = Buffer.from("tiny-video-input");
     assert.equal((await raw("/api/upload", bytes, { ...browser, "X-File-Name": "bad.exe" })).status, 400);
