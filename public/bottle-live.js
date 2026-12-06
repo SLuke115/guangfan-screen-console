@@ -163,7 +163,7 @@
       try {
         const scale = Math.min(WIDTH / source.width, HEIGHT / source.height);
         const width = source.width * scale, height = source.height * scale;
-        context.fillStyle = '#f5ead8';
+        context.fillStyle = source.ownerDocument?.body?.style?.backgroundColor || '#f5ead8';
         context.fillRect(0, 0, WIDTH, HEIGHT);
         context.drawImage(source, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
         const timestamp = Math.max(lastTimestamp + 1, Math.round((now - startTime) * 1000));

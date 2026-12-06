@@ -33,7 +33,7 @@ function fixture({ denied = false, unsupported = false } = {}) {
   const document = {
     visibilityState: 'visible',
     createElement: () => ({ getContext: () => ({
-      fillRect: (...args) => draws.push({ fill: args }),
+      fillRect(...args) { draws.push({ fill: args, color: this.fillStyle }); },
       drawImage: (...args) => draws.push({ draw: args }),
     }) }),
     addEventListener: (name, callback) => listeners.set(name, callback),
@@ -153,6 +153,23 @@ test('encoder and websocket backpressure drop stale work and resume at an IDR', 
   assert.equal(handle.stats.acknowledgedFrames, 1);
   assert.equal(handle.state, 'streaming');
   assert.ok(handle.stats.dropped >= 4);
+  handle.stop();
+});
+
+test('compositor follows the scene background as day changes to night without stretching', async () => {
+  const f = fixture(), handle = await f.begun();
+  f.step(0);
+  assert.equal(f.draws.find(item => item.fill).color, '#f5ead8', 'Default fixtures retain the cream fallback');
+  f.options.canvas.ownerDocument = { body: { style: { backgroundColor: 'rgb(239, 226, 206)' } } };
+  f.step(50);
+  assert.equal(f.draws.filter(item => item.fill).at(-1).color, 'rgb(239, 226, 206)');
+  f.options.canvas.ownerDocument.body.style.backgroundColor = 'rgb(17, 22, 43)';
+  f.step(100);
+  assert.equal(f.draws.filter(item => item.fill).at(-1).color, 'rgb(17, 22, 43)');
+  for (const item of f.draws.filter(item => item.draw)) {
+    assert.deepEqual(item.draw.slice(1), [0, 440, 800, 400], 'Contain framing stays unchanged as the background changes');
+  }
+  assert.ok(f.frames.every(frame => frame.closed));
   handle.stop();
 });
 
