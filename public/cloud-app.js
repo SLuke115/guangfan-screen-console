@@ -185,7 +185,8 @@ function nameBottleMedia(){
 }
 function bottleMedia(items=library.media){
   const cached=accountKey&&localStorage.getItem(accountKey+':bottle-media');
-  return items.find(item=>item.id===cached&&isBottleMedia(item))||items.find(item=>isBottleMedia(item)&&item.state==='ready')||items.find(isBottleMedia);
+  const matches=items.filter(isBottleMedia);
+  return matches.find(item=>item.id===cached&&item.state!=='error')||matches.find(item=>item.state==='ready')||matches.find(item=>item.state!=='error')||matches.find(item=>item.id===cached)||matches[0];
 }
 function cancelBottleSend(message){
   if(!bottleSend||bottleSend.controller.signal.aborted)return;
@@ -213,7 +214,7 @@ function renderBottleStudio(){
   const current=currentItem();
   $('bottle-media-status').textContent=!item?'26 秒视频尚未加入我的素材库。':item.state==='ready'?(current?.id===item.id&&target?.status?.playing?'相框正在播放琥珀航线。':'26 秒竖版视频已就绪，可发送到相框。'):item.state==='error'?(item.error||'视频制作未完成，请在素材库查看详情。'):'原视频已加入素材库，等待屏幕或连接助手制作。';
   $('bottle-save').disabled=!csrf||pending||uploading||Boolean(item&&item.state!=='error');
-  $('bottle-save').textContent=item&&item.state!=='error'?'已加入我的素材库':'加入我的素材库';
+  $('bottle-save').textContent=item?.state==='error'?'重新制作并加入素材库':item?'已加入我的素材库':'加入我的素材库';
   $('bottle-send').disabled=!csrf||!ready||busy()||pending||uploading||item?.state==='error';
   $('bottle-send').textContent=bottleSend?'正在准备发送…':'发送到相框';
   const progress=$('bottle-import-progress');progress.hidden=bottleProgress===null;
@@ -256,8 +257,7 @@ async function saveBottle(){
         item=await readBottleLibrary(operation.account,operation.session);
       }
     }
-    if(item){
-      if(item.state==='error')throw Error(item.error||'视频制作失败，请在素材库删除该条目后重新加入。');
+    if(item&&item.state!=='error'){
       localStorage.setItem(operation.account+':bottle-media',item.id);
       bottleMessage=item.state==='ready'?'视频已在我的素材库，可直接发送。':'原视频已在素材库，正在等待制作完成。';
       return item;

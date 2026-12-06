@@ -160,4 +160,42 @@ assert.equal(rejected.exec('uploading'), false);
 assert.equal(rejected.exec('bottleImport'), null);
 assert.equal(rejected.preferences.has('screen-cloud:owner-a:bottle-media'), false);
 assert.equal(rejected.calls.some(call => call.path === '/api/control'), false);
-console.log('Bottle workbench checks passed: guest/lazy loading, offline save, duplicate reuse, portrait upload, cancellation, explicit playback, owner isolation, trash recovery, quota failures.');
+
+// Retrying an explicit failed preset preserves the old records and uses the
+// existing built-in asset upload path, rather than asking the user to delete it.
+const retry = harness();
+retry.setRemote({ media: [media('failed-newer', 'error'), media('failed-cached', 'error')], trash: [], devices: [screen('frame-a')], jobs: [] });
+retry.preferences.set('screen-cloud:owner-a:bottle-media', 'failed-cached');
+await retry.login();
+assert.equal(retry.get('bottle-save').disabled, false);
+assert.equal(retry.get('bottle-save').textContent, '重新制作并加入素材库');
+assert.equal(retry.get('bottle-send').disabled, true);
+await Promise.all([retry.exec('saveBottle()'), retry.exec('saveBottle()')]);
+assert.equal(retry.assetFetches(), 1);
+assert.equal(retry.uploads.length, 1);
+assert.equal(retry.uploads[0].url, '/api/upload');
+assert.equal(retry.uploads[0].headers['X-Output-Size'], '800x1280');
+assert.equal(retry.preferences.get('screen-cloud:owner-a:bottle-media'), 'import-1');
+assert.deepEqual(retry.remote().media.filter(item => item.state === 'error').map(item => item.id), ['failed-newer', 'failed-cached']);
+assert.equal(retry.calls.some(call => call.path === '/api/delete' || call.path === '/api/control'), false);
+
+const newer = harness();
+newer.setRemote({ media: [media('fresh-processing', 'processing'), media('failed-cached', 'error')], trash: [], devices: [screen('frame-a')], jobs: [] });
+newer.preferences.set('screen-cloud:owner-a:bottle-media', 'failed-cached');
+await newer.login();
+assert.equal(newer.exec('bottleMedia().id'), 'fresh-processing');
+await newer.exec('saveBottle()');
+assert.equal(newer.assetFetches(), 0, 'A new matching upload wins over an old cached failure');
+assert.equal(newer.uploads.length, 0);
+assert.equal(newer.preferences.get('screen-cloud:owner-a:bottle-media'), 'fresh-processing');
+
+const retryDenied = harness();
+retryDenied.setRemote({ media: [media('failed-cached', 'error')], trash: [], devices: [screen('frame-a')], jobs: [] });
+retryDenied.preferences.set('screen-cloud:owner-a:bottle-media', 'failed-cached');
+await retryDenied.login(); retryDenied.setUploadError('账号容量已达上限');
+await assert.rejects(retryDenied.exec('saveBottle()'), /账号容量/);
+assert.equal(retryDenied.remote().media[0].id, 'failed-cached');
+assert.equal(retryDenied.preferences.get('screen-cloud:owner-a:bottle-media'), 'failed-cached');
+assert.equal(retryDenied.get('bottle-save').disabled, false);
+assert.equal(retryDenied.calls.some(call => call.path === '/api/delete' || call.path === '/api/control'), false);
+console.log('Bottle workbench checks passed: guest/lazy loading, offline save, reuse, portrait upload, cancellation, playback, owner isolation, trash recovery, quota failures and failed-preset retry.');
