@@ -14,8 +14,9 @@ const screen = (id, online = true) => ({ id, name: id, online, status: { connect
 
 function harness() {
   const nodes = new Map(), preferences = new Map(), calls = [], uploads = [], timers = new Map();
+  const liveStarts = [], liveStops = [], livePreviews = [];
   let remote = { media: [], trash: [], devices: [screen('frame-a')], jobs: [] };
-  let uploadError = '', assetFetches = 0;
+  let uploadError = '', assetFetches = 0, liveError = '';
   class Node {
     constructor(tag = 'div') {
       this.tagName = tag.toUpperCase(); this.dataset = {}; this.children = []; this.attributes = {};
@@ -42,6 +43,10 @@ function harness() {
     querySelector: selector => get(selector), addEventListener() {}, body: new Node('body'), activeElement: null
   };
   get('cloud-root').dataset.authenticated = 'false'; get('bottle-scene').dataset.src = '/bottle-voyage/index.html';
+  get('bottle-scene').contentWindow = { __bottle: {
+    canvas: { width: 800, height: 1280 },
+    setLivePreview: value => livePreviews.push(value),
+  } };
   get('devices').value = 'frame-a'; get('volume').value = 35; get('upload-size').value = '1280x800'; get('gap-seconds').value = 5;
   class XHR {
     constructor() { this.headers = {}; this.upload = {}; uploads.push(this); }
@@ -57,7 +62,15 @@ function harness() {
     }
   }
   const context = vm.createContext({
-    document, window: { matchMedia: () => ({ matches: false }) }, File, Blob, AbortController, console,
+    document, window: { matchMedia: () => ({ matches: false }), BottleLive: {
+      start: async options => {
+        liveStarts.push(options);
+        if (liveError) throw Error(liveError);
+        options.onStatus({ state: 'ready', message: 'Fixture live channel ready', stats: {} });
+        return { stop() {} };
+      },
+      stop: () => liveStops.push(true),
+    } }, File, Blob, AbortController, console, queueMicrotask,
     navigator: { locks: { request: async (_name, operation) => operation() } },
     location: { origin: 'https://console.example', hash: '#bottle' }, history: { replaceState() {} },
     localStorage: { getItem: key => preferences.get(key) ?? null, setItem: (key, value) => preferences.set(key, String(value)) },
@@ -66,6 +79,14 @@ function harness() {
     fetch: async (path, options) => {
       calls.push({ path, options });
       if (path === assetPath) { assetFetches++; return { ok: true, blob: async () => new Blob([new Uint8Array(bytes)]) }; }
+      if (path === '/api/control' && JSON.parse(options.body).action === 'liveStart') {
+        const job = { id: 'live-job', state: 'queued', action: 'liveStart', device: JSON.parse(options.body).deviceId, result: {} };
+        remote.jobs.push(job);
+        return { ok: true, status: 200, json: async () => ({
+          id: job.id, live: { token: 'a'.repeat(48), endpoint: 'ws://127.0.0.1:18769/bottle',
+            width: 800, height: 1280, fps: 24, expiresIn: 90 },
+        }) };
+      }
       if (path === '/api/restore') { const id = JSON.parse(options.body).mediaIds[0]; const item = remote.trash.find(item => item.id === id); remote.trash = remote.trash.filter(item => item.id !== id); remote.media.push({ ...item, state: 'ready' }); }
       return { ok: true, status: 200, json: async () => path === '/api/library' ? clone(remote) : { id: 'play-job', state: 'queued' } };
     }
@@ -73,10 +94,17 @@ function harness() {
   const exec = code => vm.runInContext(code, context);
   vm.runInContext(source, context);
   return {
-    exec, get, preferences, calls, uploads, timers, context,
+    exec, get, preferences, calls, uploads, timers, context, liveStarts, liveStops, livePreviews,
     assetFetches: () => assetFetches,
     setRemote: value => { remote = clone(value); }, remote: () => remote,
     setUploadError: value => { uploadError = value; },
+    setLiveError: value => { liveError = value; },
+    runTimers: async milliseconds => {
+      for (const [id, timer] of [...timers]) if (timer.ms === milliseconds) {
+        timers.delete(id); timer.fn();
+      }
+      await settle(); await settle();
+    },
     login: async () => { context.fixture = clone(remote); exec("library=fixture;csrf='session-a';accountKey='screen-cloud:owner-a';view='bottle';reconcileQueue();renderLists();renderDevice();"); await settle(); }
   };
 }
@@ -199,3 +227,117 @@ assert.equal(retryDenied.preferences.get('screen-cloud:owner-a:bottle-media'), '
 assert.equal(retryDenied.get('bottle-save').disabled, false);
 assert.equal(retryDenied.calls.some(call => call.path === '/api/delete' || call.path === '/api/control'), false);
 console.log('Bottle workbench checks passed: guest/lazy loading, offline save, reuse, portrait upload, cancellation, playback, owner isolation, trash recovery, quota failures and failed-preset retry.');
+
+const liveScreen = (id = 'frame-a', online = true) => {
+  const value = screen(id, online);
+  value.status.transport = 'usb';
+  value.status.live = { capable: true };
+  return value;
+};
+const liveControls = h => h.calls.filter(call => call.path === '/api/control'
+  && JSON.parse(call.options.body).action === 'liveStart');
+const configureLive = (h, devices = [liveScreen()]) =>
+  h.setRemote({ media: [], trash: [], devices, jobs: [] });
+
+// Only an owned, ready USB frame may automatically open its authenticated stream.
+for (const target of [screen('frame-a'), liveScreen('frame-a', false)]) {
+  const guarded = harness();
+  configureLive(guarded, [target]);
+  await guarded.login();
+  assert.equal(liveControls(guarded).length, 0, 'Unsupported or offline frames cannot auto-start live');
+  assert.equal(guarded.liveStarts.length, 0);
+  assert.equal(guarded.get('bottle-live-start').disabled, true);
+}
+const anonymousLive = harness();
+configureLive(anonymousLive);
+anonymousLive.exec('renderBottleStudio()');
+await settle();
+assert.equal(liveControls(anonymousLive).length, 0, 'Guests cannot auto-start a live job');
+assert.equal(anonymousLive.liveStarts.length, 0);
+
+const live = harness();
+configureLive(live);
+await live.login();
+assert.equal(liveControls(live).length, 1, 'Entering free exploration starts one capable owned frame');
+assert.equal(live.liveStarts.length, 0, 'WebSocket sender waits for the cloud startup job');
+assert.equal(live.livePreviews.at(-1), true);
+assert.equal(live.get('bottle-live-auto').checked, true);
+await live.runTimers(1200);
+assert.equal(live.liveStarts.length, 0, 'Queued cloud job still blocks the sender');
+live.remote().jobs[0].state = 'done';
+await live.runTimers(1200);
+assert.equal(live.liveStarts.length, 1);
+assert.equal(live.liveStarts[0].canvas, live.get('bottle-scene').contentWindow.__bottle.canvas);
+assert.equal(live.liveStarts[0].deviceId, 'frame-a');
+assert.equal(live.liveStarts[0].session.token, 'a'.repeat(48));
+live.get('bottle-live-stop').onclick();
+await live.exec('refresh()'); await settle();
+assert.equal(live.liveStarts.length, 1, 'Manual stop stays stopped through refresh');
+assert.equal(liveControls(live).length, 1);
+assert.equal(live.livePreviews.at(-1), false);
+
+const liveFailed = harness();
+configureLive(liveFailed); liveFailed.setLiveError('Fixture permission denied');
+await liveFailed.login();
+liveFailed.remote().jobs[0].state = 'done';
+await liveFailed.runTimers(1200);
+await liveFailed.exec('refresh()'); await settle();
+assert.equal(liveFailed.liveStarts.length, 1, 'Connection errors do not create an automatic retry loop');
+assert.equal(liveControls(liveFailed).length, 1);
+assert.equal(liveFailed.exec('bottleLiveInfo.state'), 'error');
+assert.equal(liveFailed.livePreviews.at(-1), false);
+
+for (const reason of ['navigation', 'device', 'account']) {
+  const cancelledLive = harness();
+  configureLive(cancelledLive, [liveScreen(), screen('frame-b')]);
+  await cancelledLive.login();
+  assert.equal(liveControls(cancelledLive).length, 1);
+  if (reason === 'navigation') cancelledLive.exec("setView('all')");
+  if (reason === 'device') {
+    cancelledLive.get('devices').value = 'frame-b';
+    cancelledLive.get('devices').onchange();
+  }
+  if (reason === 'account') {
+    cancelledLive.exec("accountKey='screen-cloud:owner-b';csrf='session-b';renderBottleStudio()");
+  }
+  cancelledLive.remote().jobs[0].state = 'done';
+  await cancelledLive.runTimers(1200);
+  assert.equal(cancelledLive.liveStarts.length, 0, reason + ' cancellation cannot start the old sender');
+  assert.equal(cancelledLive.exec('bottleLiveOperation'), null);
+  assert.equal(cancelledLive.livePreviews.at(-1), false);
+}
+
+for (const reason of ['offline', 'unsupported', 'transport', 'session']) {
+  const interruptedLive = harness();
+  configureLive(interruptedLive);
+  await interruptedLive.login();
+  const device = interruptedLive.remote().devices[0];
+  if (reason === 'offline') device.online = false;
+  if (reason === 'unsupported') device.status.live.capable = false;
+  if (reason === 'transport') device.status.transport = 'wifi';
+  if (reason === 'session') interruptedLive.exec("csrf='replaced-session'");
+  interruptedLive.remote().jobs[0].state = 'done';
+  await interruptedLive.exec('refresh()');
+  await interruptedLive.runTimers(1200);
+  assert.equal(interruptedLive.liveStarts.length, 0, reason + ' change cancels startup before the sender');
+  assert.equal(interruptedLive.exec('bottleLiveOperation'), null);
+}
+
+const autoOff = harness();
+configureLive(autoOff);
+autoOff.preferences.set('screen-cloud:owner-a:bottle-live-auto', 'off');
+await autoOff.login();
+assert.equal(autoOff.get('bottle-live-auto').checked, false);
+assert.equal(liveControls(autoOff).length, 0, 'Persisted auto-off prevents automatic cloud jobs');
+autoOff.get('bottle-live-auto').checked = true;
+autoOff.get('bottle-live-auto').onchange();
+await settle(); await settle();
+assert.equal(liveControls(autoOff).length, 1, 'Explicit auto-on starts the selected capable frame');
+autoOff.get('bottle-live-stop').onclick();
+autoOff.get('bottle-live-auto').checked = false;
+autoOff.get('bottle-live-auto').onchange();
+autoOff.exec("setView('all');setView('bottle')");
+await settle();
+assert.equal(autoOff.preferences.get('screen-cloud:owner-a:bottle-live-auto'), 'off');
+assert.equal(liveControls(autoOff).length, 1, 'Auto-off remains respected when returning to exploration');
+console.log('Live workbench checks passed: capability/auth guards, deferred startup, cancellation, manual stop, error retry guard and persisted auto preference.');

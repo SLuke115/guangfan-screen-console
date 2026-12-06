@@ -339,7 +339,7 @@ class CloudService {
   async control(account: Account, body: Row): Promise<Response> {
     await this.rate("control", account.owner, 120);
     const action = body.action;
-    if (typeof action !== "string" || !["play", "image", "playlist", "pause", "resume", "stop", "volume", "loop", "loopGap", "refresh", "displaySize"].includes(action)) fail(400, "不支持该操作");
+    if (typeof action !== "string" || !["play", "image", "playlist", "pause", "resume", "stop", "volume", "loop", "loopGap", "refresh", "displaySize", "liveStart"].includes(action)) fail(400, "不支持该操作");
     const device = await this.checkedDevice(account.owner, body.deviceId);
     const payload: Row = {};
     let selected: Media[] = [], mediaId = "";
@@ -366,6 +366,14 @@ class CloudService {
       if (body.size !== "800x1280" && body.size !== "1280x800") fail(400, "屏幕尺寸仅支持 800×1280 或 1280×800");
       payload.size = body.size;
     }
+    if (action === "liveStart") {
+      const status = parseObject(device.status);
+      if (status.transport !== "usb" || !object(status.live) || status.live.capable !== true)
+        fail(409, "当前连接助手尚不支持实时同步，请运行新版 02 号相框连接助手。");
+      // A single-use capability travels only from the authenticated owner to
+      // their bound agent. It is never a device bearer or a URL parameter.
+      Object.assign(payload, { token: random(24), expires: this.now + 90, width: 800, height: 1280, fps: 24, codec: "h264-annexb" });
+    }
     const identity = random();
     const selectedIds = selected.map(row => row.id);
     const guard = selectedIds.length ? " AND (SELECT count(*) FROM media WHERE owner=? AND state='ready' AND id IN (SELECT value FROM json_each(?)))=?" : "";
@@ -379,7 +387,9 @@ class CloudService {
       if (String(error).includes("UNIQUE")) fail(409, "上一项任务尚未完成，请稍等");
       throw error;
     }
-    return json({ id: identity, state: "queued" }, 202);
+    return json({ id: identity, state: "queued", ...(action === "liveStart" ? {
+      live: { token: payload.token, endpoint: "ws://127.0.0.1:18769/bottle", width: 800, height: 1280, fps: 24, expiresIn: 90 },
+    } : {}) }, 202);
   }
 
   async manage(account: Account, body: Row, restoring: boolean): Promise<Response> {

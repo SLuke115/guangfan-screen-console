@@ -6,6 +6,7 @@ const mix=(a,b,t)=>a+(b-a)*t, smooth=(a,b,x)=>{const p=clamp((x-a)/(b-a));return
 const C={cream:0xf5ead8,mint:0x67c9b7,coral:0xe97867,lavender:0xa69acb,plum:0x252542,amber:0xffc975};
 let seed=190721;function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 const art=$('art');
+let livePreview=false;
 const artSize=()=>({width:Math.max(1,art.clientWidth),height:Math.max(1,art.clientHeight)});
 const initialSize=artSize();
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(33,initialSize.width/initialSize.height,.1,180);
@@ -185,9 +186,13 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();stopCinema();view.zoom=cl
 addEventListener('keydown',e=>{if(e.key==='Escape')stopCinema()});
 function resizeArt(){
  const size=artSize();
- camera.aspect=size.width/size.height;
+ const width=livePreview?800:size.width,height=livePreview?1280:size.height;
+ camera.aspect=width/height;
  camera.updateProjectionMatrix();
- renderer.setSize(size.width,size.height,false);
+ renderer.setPixelRatio(livePreview?1:Math.min(devicePixelRatio,1.5));
+ renderer.setSize(width,height,false);
+ if(livePreview){const scale=Math.min(size.width/800,size.height/1280);canvas.style.width=(800*scale)+'px';canvas.style.height=(1280*scale)+'px';canvas.style.margin='0 auto';}
+ else{canvas.style.width='100%';canvas.style.height='100%';canvas.style.margin='';}
  const frozenFrame=external&&Number.isFinite(metadata.t);
  renderAt(frozenFrame?metadata.t:playing?filmTime:manualState.time,frozenFrame?metadata.cinema:playing);
 }
@@ -195,7 +200,7 @@ addEventListener('resize',resizeArt);
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(resizeArt).observe(art);
 const timeline=gsap.timeline({paused:true,onUpdate:()=>{external=true;renderAt(timeline.time(),true)}});timeline.fromTo('#timelinefill',{scaleX:0},{scaleX:1,ease:'none',duration:26},0);window.__timelines={'bottle-voyage':timeline};
 window.renderFrame=t=>{external=true;document.body.classList.add('render');return renderAt(t,true)};
-window.__bottle={startCinema,stopCinema,renderAt,filmWeather,get state(){return {playing,filmTime,view:{...view},settings:{...settings},paused:manualState.paused,metadata,dragging:!!drag,audio:{enabled:soundOn,manualGain:ambience?ambience.master.gain.value:0,context:ambience?ambience.ctx.state:'not-created'}}},setManual:values=>{Object.assign(settings,values);renderAt(manualState.time,false)},safetyPoints:safetyPoints.length};
+window.__bottle={startCinema,stopCinema,renderAt,filmWeather,get canvas(){return canvas},setLivePreview(active){livePreview=Boolean(active);resizeArt();},get state(){return {playing,filmTime,livePreview,view:{...view},settings:{...settings},paused:manualState.paused,metadata,dragging:!!drag,audio:{enabled:soundOn,manualGain:ambience?ambience.master.gain.value:0,context:ambience?ambience.ctx.state:'not-created'}}},setManual:values=>{Object.assign(settings,values);renderAt(manualState.time,false)},safetyPoints:safetyPoints.length};
 function tick(now){let elapsed=clockLast?Math.max(0,(now-clockLast)/1000):0,dt=Math.min(elapsed,.08);clockLast=now;if(!exportMode&&!external){if(playing){if(!manualState.paused)filmTime+=elapsed;if(filmTime>=26){renderAt(26,true);stopCinema()}else renderAt(filmTime,true)}else{if(!manualState.paused)manualState.time+=dt;renderAt(manualState.time,false)}}requestAnimationFrame(tick)}
 renderAt(0,false);window.__ready=true;requestAnimationFrame(tick);
 })();

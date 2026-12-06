@@ -6,6 +6,7 @@ let queueOrder=[],queueChecked=new Set(),queueInitialized=false,queueSignature='
 let quickPlayVisible=false,sizeSwitching=false,controlling=false;
 const BOTTLE_ASSET={url:'/bottle-voyage/amber-passage-800x1280-26s.mp4',fileName:'amber-passage-800x1280-26s.mp4',title:'琥珀航线 · 瓶中帆船（26秒竖版）',bytes:12745799,width:800,height:1280,sha256:'08a0172f54d6dd40a599a25683fa75ec641de86d9d58ddd8c5bd7c4211dd5a38'};
 let bottleImport=null,bottleSend=null,bottleMessage='',bottleProgress=null,bottleJobId='';
+let bottleLiveOperation=null,bottleLiveAttempted=false,bottleLiveInfo={state:'idle',message:''};
 const outputSizes=['800x1280','1280x800'];
 const marked=new Set();
 const labels={ready:'可用',error:'处理失败',processing:'等待或正在制作',queued:'等待处理',waiting_assistant:'等待处理端上线',receiving:'接收中',deleted:'已删除',deleting:'正在删除设备文件',delete_error:'设备删除未完成',restoring:'正在恢复设备文件',restore_error:'设备恢复未完成'};
@@ -35,14 +36,14 @@ function choose(item,userInitiated=true){
   $('preview').closest('.preview').classList.toggle('landscape',Number(item.width)>Number(item.height));
   if(image)$('preview-image').src='/api/media/'+item.id+'/image';else $('preview').src='/api/media/'+item.id+'/video';if(userInitiated)quickPlayVisible=true;renderLists();renderDevice();
 }
-function setView(next){if(!['all','video','image','manage','playback','bottle'].includes(next))next='playback';if(next!=='bottle')cancelBottleSend('已退出创作室，自动发送已取消；已导入的视频会保留。');view=next;history.replaceState(null,'','#'+next);listSignature='';renderLists();renderDevice();}
+function setView(next){if(!['all','video','image','manage','playback','bottle'].includes(next))next='playback';if(next!=='bottle'){cancelBottleSend('已退出创作室，自动发送已取消；已导入的视频会保留。');stopBottleLive('已退出自由探索。');bottleLiveAttempted=false;}view=next;history.replaceState(null,'','#'+next);listSignature='';renderLists();renderDevice();}
 function renderLists(){
   for(const type of ['all','video','image'])$('count-'+type).textContent=library.media.filter(m=>type==='all'||m.kind===type).length;
   $('count-trash').textContent=library.trash.length;
   document.querySelectorAll('[data-view]').forEach(node=>{const active=node.dataset.view===view;node.classList.toggle('active',active);node.setAttribute('aria-current',active?'page':'false');});
   $('workspace').dataset.view=view;
   $('page-title').textContent={playback:'屏幕播放管理',all:'全部素材',video:'视频素材',image:'图片素材',manage:'删除与恢复内容',bottle:'琥珀航线 · 瓶中世界'}[view];
-  $('page-description').textContent=view==='bottle'?'转动瓶中世界，体验一段 26 秒的海上航行。':view==='playback'?'播放、轮播与循环设置，集中管理。':view==='manage'?'设备文件与素材库管理，备份可恢复。':'选择素材，预览后发送到屏幕。';
+  $('page-description').textContent=view==='bottle'?'自由操控瓶中世界，让相框实时跟随你的视角。':view==='playback'?'播放、轮播与循环设置，集中管理。':view==='manage'?'设备文件与素材库管理，备份可恢复。':'选择素材，预览后发送到屏幕。';
   $('browse').hidden=['manage','playback','bottle'].includes(view);$('management').hidden=view!=='manage';$('playback').hidden=view!=='playback';$('current-content').hidden=view!=='playback';document.querySelector('.upload-box').hidden=['playback','bottle'].includes(view);
   const layout=document.querySelector('.layout');if(layout)layout.hidden=view==='bottle';
   renderBottleStudio();
@@ -119,8 +120,8 @@ async function refresh(){
   }catch(e){toast(e.message);}finally{refreshing=false;}
 }
 async function enter(){const me=await api('/api/me');csrf=me.csrf;accountKey='screen-cloud:'+me.owner;const savedGap=Number(localStorage.getItem(accountKey+':gap'));if(Number.isInteger(savedGap)&&savedGap>=1&&savedGap<=120)$('gap-seconds').value=savedGap;try{const saved=JSON.parse(localStorage.getItem(accountKey+':queue')||'null');if(saved&&Array.isArray(saved.order)&&Array.isArray(saved.checked)){queueOrder=saved.order;queueChecked=new Set(saved.checked.length<=100?saved.checked:[]);queueCustomized=true;queueInitialized=true;}}catch{/* Ignore malformed local preferences. */}$('account-name').textContent=me.name;const savedSize=localStorage.getItem(accountKey+':outputSize');if(outputSizes.includes(savedSize))$('upload-size').value=savedSize;$('login').hidden=true;$('app').hidden=false;view=location.hash.slice(1)||'playback';if(!['all','video','image','manage','playback','bottle'].includes(view))view='playback';await refresh();renderBottleStudio();}
-async function control(action,extra={}){if(!deviceReady()){toast('屏幕尚未就绪，请检查连接后重试。');renderDevice();return null;}if(controlling)return null;controlling=true;renderDevice();try{const result=await api('/api/control',{deviceId:device()?.id,action,...extra});await refresh();return result;}catch(e){toast(e.message);await refresh();return null;}finally{controlling=false;renderDevice();}}
-document.querySelectorAll('[data-view]').forEach(node=>node.onclick=()=>setView(node.dataset.view));$('devices').onchange=()=>{cancelBottleSend('已切换设备，请重新点击发送。');renderDevice();};
+async function control(action,extra={}){if(!deviceReady()){toast('屏幕尚未就绪，请检查连接后重试。');renderDevice();return null;}if(controlling)return null;if(!['refresh','liveStart'].includes(action))stopBottleLive('已切换到相框播放控制。');controlling=true;renderDevice();try{const result=await api('/api/control',{deviceId:device()?.id,action,...extra});await refresh();return result;}catch(e){toast(e.message);await refresh();return null;}finally{controlling=false;renderDevice();}}
+document.querySelectorAll('[data-view]').forEach(node=>node.onclick=()=>setView(node.dataset.view));$('devices').onchange=()=>{cancelBottleSend('已切换设备，请重新点击发送。');stopBottleLive('已切换相框。');bottleLiveAttempted=false;renderDevice();};
 $('pair-device').onclick=async()=>{try{const p=await api('/api/pair',{});pairDeviceCount=library.devices.length;$('pair-code').textContent=p.code;$('copy-pair-code').disabled=false;$('pair-info').hidden=false;}catch(e){toast(e.message);}};
 $('copy-pair-code').onclick=async()=>{const code=$('pair-code').textContent;if(!/^[a-f0-9]{32}$/i.test(code))return;try{if(!navigator.clipboard?.writeText)throw Error('无法自动复制');await navigator.clipboard.writeText(code);toast('云端绑定码已复制，请在 App 本地控制台“连接公开平台”中粘贴。');}catch{toast('请长按或选中上方 32 位云端绑定码复制。');}};
 $('unpair').onclick=async()=>{if(!await ask('解除这台设备的绑定？解绑后将无法继续接收当前账号的云端任务。'))return;try{await api('/api/unpair',{deviceId:device().id});await refresh();}catch(e){toast(e.message);}};
@@ -173,8 +174,75 @@ function inspectFile(file,image){
     media.src=objectUrl;
   });
 }
+function stopBottleLive(message='实时同步已停止。'){
+  const previous=bottleLiveOperation;bottleLiveOperation=null;
+  if(previous)previous.cancelled=true;
+  window.BottleLive?.stop();
+  try{previous?.scene?.setLivePreview(false);}catch{/* The iframe may have unloaded. */}
+  bottleLiveInfo={state:'stopped',message};
+}
+function renderBottleLive(active){
+  const target=device(),capable=target?.status?.live?.capable===true&&deviceTransport()==='usb';
+  if(bottleLiveOperation&&(!active||!csrf||bottleLiveOperation.session!==csrf||!deviceReady()||!capable||bottleLiveOperation.account!==accountKey||bottleLiveOperation.deviceId!==target?.id))stopBottleLive('页面或相框已变化，实时同步已停止。');
+  const auto=Boolean(accountKey)&&localStorage.getItem(accountKey+':bottle-live-auto')!=='off';
+  $('bottle-live-auto').checked=auto;
+  $('bottle-live-start').disabled=!active||!deviceReady()||!capable||!window.BottleLive||busy()||Boolean(bottleLiveOperation)||Boolean(bottleSend);
+  $('bottle-live-start').textContent=bottleLiveOperation?'正在同步…':'开始实时同步';
+  $('bottle-live-stop').hidden=!bottleLiveOperation;
+  const fallback=!deviceReady()?'相框连接后，可开启自由探索实时同步。':!capable?'当前连接助手尚不支持实时同步。':'准备就绪，开启后拖动画布即可同步相框视角。';
+  $('bottle-live-status').textContent=bottleLiveInfo.message||fallback;
+  if(active&&auto&&!bottleLiveAttempted&&!$('bottle-live-start').disabled){bottleLiveAttempted=true;queueMicrotask(()=>startBottleLive());}
+}
+async function startBottleLive(){
+  if(bottleLiveOperation||view!=='bottle'||!csrf||!deviceReady()||deviceTransport()!=='usb'||device()?.status?.live?.capable!==true||busy())return;
+  bottleLiveAttempted=true;
+  const operation={account:accountKey,session:csrf,deviceId:device().id,cancelled:false,scene:null};bottleLiveOperation=operation;
+  const current=()=>bottleLiveOperation===operation&&!operation.cancelled&&view==='bottle'&&csrf===operation.session&&deviceReady()&&deviceTransport()==='usb'&&device()?.status?.live?.capable===true&&accountKey===operation.account&&device()?.id===operation.deviceId;
+  bottleLiveInfo={state:'connecting',message:'正在连接实时同步…'};renderBottleLive(true);
+  try{
+    if(!window.BottleLive)throw Error('实时同步组件未加载，请刷新网页后重试。');
+    const deadline=Date.now()+10000;
+    while(current()){
+      const scene=$('bottle-scene').contentWindow?.__bottle;
+      if(scene?.canvas){operation.scene=scene;break;}
+      if(Date.now()>deadline)throw Error('3D 场景尚未加载，请稍后重试。');
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(!current())return;
+    operation.scene.setLivePreview(true);
+    const session=await api('/api/control',{deviceId:operation.deviceId,action:'liveStart'});
+    if(!current())return;
+    const connectDeadline=Date.now()+70000;
+    bottleLiveInfo={state:'connecting',message:'正在等待相框助手建立实时连接…'};renderBottleLive(true);
+    while(current()){
+      const snapshot=await api('/api/library');
+      if(!current())return;
+      const task=snapshot.jobs.find(job=>job.id===session.id);
+      if(task?.state==='done')break;
+      if(task?.state==='error')throw Error(task.result?.error||'相框助手未能启动实时连接，请重试。');
+      if(Date.now()>connectDeadline)throw Error('相框助手连接超时，请检查助手后重试。');
+      await new Promise(resolve=>setTimeout(resolve,1200));
+    }
+    if(!current())return;
+    await window.BottleLive.start({canvas:operation.scene.canvas,deviceId:operation.deviceId,session:session.live,onStatus:status=>{
+      if(!current())return;
+      bottleLiveInfo=status;
+      if(['error','stopped'].includes(status.state)){bottleLiveOperation=null;operation.scene?.setLivePreview(false);}
+      renderBottleLive(true);
+    }});
+  }catch(error){
+    if(bottleLiveOperation!==operation)return;
+    stopBottleLive(error.message||'实时同步连接未完成，请重试。');
+    bottleLiveInfo.state='error';renderBottleLive(view==='bottle');
+  }
+}
+$('bottle-live-start').onclick=startBottleLive;
+$('bottle-live-stop').onclick=()=>{stopBottleLive();bottleLiveAttempted=true;renderBottleLive(true);};
+$('bottle-live-auto').onchange=()=>{if(accountKey)localStorage.setItem(accountKey+':bottle-live-auto',$('bottle-live-auto').checked?'on':'off');if($('bottle-live-auto').checked){bottleLiveAttempted=false;renderBottleLive(view==='bottle');}};
+window.addEventListener?.('pagehide',()=>stopBottleLive('页面已关闭，实时同步已停止。'));
 function expireSession(){
   cancelBottleSend('登录已过期，请重新登录后发送。');
+  stopBottleLive('登录已过期，实时同步已停止。');
   csrf='';clearPreview();renderBottleStudio();$('app').hidden=true;$('login').hidden=false;
 }
 function isBottleMedia(item){
@@ -210,7 +278,8 @@ function renderBottleStudio(){
   }
   picker.value=$('devices').value;picker.disabled=!csrf||!library.devices.length;
   const target=device(),ready=deviceReady(),item=bottleMedia(),pending=Boolean(bottleImport||bottleSend);
-  $('bottle-connection').textContent=!target?'先在“播放管理”中绑定相框。':ready?target.name+'已连接，可发送 26 秒竖版视频。':target.name+'尚未就绪。可以先加入素材库，联网后再发送。';
+  $('bottle-connection').textContent=!target?'先在“播放管理”中绑定相框。':ready?target.name+'已连接。':target.name+'尚未就绪。请检查相框连接。';
+  renderBottleLive(active);
   const current=currentItem();
   $('bottle-media-status').textContent=!item?'26 秒视频尚未加入我的素材库。':item.state==='ready'?(current?.id===item.id&&target?.status?.playing?'相框正在播放琥珀航线。':'26 秒竖版视频已就绪，可发送到相框。'):item.state==='error'?(item.error||'视频制作未完成，请在素材库查看详情。'):'原视频已加入素材库，等待屏幕或连接助手制作。';
   $('bottle-save').disabled=!csrf||pending||uploading||Boolean(item&&item.state!=='error');
@@ -334,7 +403,7 @@ async function sendBottle(){
   }catch(error){bottleMessage=error.message;if(error.name!=='AbortError')toast(error.message);}
   finally{if(bottleSend===operation)bottleSend=null;renderBottleStudio();}
 }
-$('bottle-device').onchange=()=>{cancelBottleSend('已切换设备，请重新点击发送。');$('devices').value=$('bottle-device').value;renderDevice();};
+$('bottle-device').onchange=()=>{cancelBottleSend('已切换设备，请重新点击发送。');stopBottleLive('已切换相框。');bottleLiveAttempted=false;$('devices').value=$('bottle-device').value;renderDevice();};
 $('bottle-save').onclick=()=>saveBottle().catch(error=>{bottleMessage=error.message;renderBottleStudio();toast(error.message);});
 $('bottle-send').onclick=sendBottle;
 $('upload-file').onchange=async()=>{

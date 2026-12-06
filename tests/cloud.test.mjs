@@ -179,6 +179,25 @@ test("cloud API: owned records, leases, quotas, replay protection, jobs, and rel
     assert.equal((await request("/api/agent/ack", { id: job.id, ok: true, result: {} }, bearer)).status, 200);
     assert.equal((await request("/api/control", { ...body, volume: 101 }, browser)).status, 400);
   });
+  await t.test("live synchronization is scoped to the owner and a capable USB agent", async () => {
+    const own = DB.sqlite.prepare("SELECT id FROM devices WHERE token=?").get(sha(Buffer.from(bearer.Authorization.slice(7))));
+    const body = { deviceId: own.id, action: "liveStart", token: "injected", endpoint: "ws://untrusted.test" };
+    assert.equal((await request("/api/control", body, browser)).status, 409);
+    await value(await request("/api/agent/poll", { status: { connected: true, transport: "usb", live: { capable: true } } }, bearer));
+    assert.equal((await request("/api/control", body, bobBrowser)).status, 409);
+    const session = await value(await request("/api/control", body, browser));
+    assert.match(session.live.token, /^[a-f0-9]{48}$/);
+    assert.equal(session.live.endpoint, "ws://127.0.0.1:18769/bottle");
+    assert.deepEqual([session.live.width, session.live.height, session.live.fps], [800, 1280, 24]);
+    const job = (await value(await request("/api/agent/poll", { status: { connected: true, transport: "usb" } }, bearer))).job;
+    assert.equal(job.payload.token, session.live.token);
+    assert.ok(job.payload.expires > Date.now()/1000 && job.payload.expires <= Date.now()/1000 + 91);
+    assert.equal(job.action, "liveStart");
+    assert.equal((await request("/api/agent/ack", { id: job.id, ok: true, result: { live: { state: "waiting" } } }, secondBearer)).status, 404);
+    await value(await request("/api/agent/ack", { id: job.id, ok: true, result: { live: { state: "waiting" } } }, bearer));
+    const history = await value(await request("/api/library", undefined, alice));
+    assert.ok(!JSON.stringify(history).includes(session.live.token), "one-use live capability must not appear in library history");
+  });
   await t.test("device task lease expiry retries three times then permits a new operation", async () => {
     const ownDevice = DB.sqlite.prepare("SELECT id FROM devices WHERE token=?").get(sha(Buffer.from(bearer.Authorization.slice(7))));
     const queued = await value(await request("/api/control", { deviceId: ownDevice.id, action: "volume", volume: 40 }, browser));
