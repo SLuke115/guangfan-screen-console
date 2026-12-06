@@ -10,10 +10,10 @@ const ids = new Set([...markup.matchAll(/id="([^"]+)"/g)].map(match => match[1])
 for (const [, id] of script.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(id), `Markup must supply ${id}`);
 assert.ok(!markup.includes('type="password"') && !script.includes('/api/login'));
 assert.ok(markup.includes('chatGPTSignInPath("/")') && markup.includes('chatGPTSignOutPath("/")'));
-assert.ok(markup.includes('准备中') && markup.includes('蓝牙配网') && markup.includes('连接公开平台'));
+assert.ok(markup.includes('data-view="bottle"') && markup.includes('蓝牙配网') && markup.includes('连接公开平台'));
 assert.ok(markup.includes('本地 8 位配对码') && markup.includes('32 位云端绑定码') && markup.includes('10 分钟内有效'));
 assert.ok(markup.includes('USB 连接方式（兼容）') && markup.includes('/downloads/GuangfanConnector.zip'));
-assert.equal(createHash('sha256').update(readFileSync(new URL('public/logo.jpg', root))).digest('hex'), createHash('sha256').update(readFileSync(new URL('../../screen-android/android/res/drawable-nodpi/logo.jpg', root))).digest('hex'));
+assert.equal(createHash('sha256').update(readFileSync(new URL('public/logo.jpg', root))).digest('hex'), 'b9208125387ea63e360386275a509b09c650581cedf6139c2363d4f54c2a6787', 'Preserve the original platform brand asset');
 
 const nodes = new Map();
 let imageDimensions = [1000, 1000], videoDuration = 30;

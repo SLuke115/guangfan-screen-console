@@ -4,7 +4,6 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "光帆映射 · 屏幕控制台 · 客户试用",
   description: "上传视频与图片，连接光帆映射屏幕，管理播放、轮播与循环。",
-  other: { "codex-preview": "development" },
   icons: { icon: "/logo.jpg", shortcut: "/logo.jpg" },
 };
 

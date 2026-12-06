@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5ead8">
+  <title>琥珀航线 · The Amber Passage</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="vendor/gsap.min.js"></script>
+  <script defer src="ship.js"></script>
+  <script defer src="scene.js"></script>
+</head>
+<body>
+  <main id="art" aria-label="瓶中帆船互动场景">
+    <div class="hud" aria-live="polite"><b id="chapter">01 / 珊瑚湾启航</b></div>
+  </main>
+  <section id="controls" aria-label="场景控制">
+    <div class="dock">
+      <div class="buttons">
+        <button class="primary" id="cinema" type="button">电影 · 26秒</button>
+        <button class="primary" id="stopping" type="button">退出电影</button>
+        <button id="pause" type="button">暂停</button>
+        <button id="reset" type="button">复位</button>
+        <button id="fullscreen" type="button">全屏</button>
+        <button id="sound" type="button">声音：关闭</button>
+        <select id="weather" aria-label="天气">
+          <option value="0">晴天</option><option value="1">大风</option>
+          <option value="2">下雨</option><option value="3">雷暴</option>
+        </select>
+      </div>
+      <div class="sliders">
+        <label for="sea">海况<input id="sea" type="range" min="0" max="1" step="0.05" value="0.3"></label>
+        <label for="night">昼夜<input id="night" type="range" min="0" max="1" step="0.05" value="0"></label>
+      </div>
+      <div id="timeline" aria-hidden="true"><div id="timelinefill"></div></div>
+    </div>
+    <p class="tips">拖动环绕 · 右键平移 · 滚轮缩放 · Esc退出电影</p>
+    <footer><span class="title">琥珀航线</span><span class="subtitle">The Amber Passage</span></footer>
+  </section>
+</body>
+</html>
