@@ -21,7 +21,7 @@ const consoleMarkup = `
   </div>
 </section>
 <section id="threegs-studio" aria-label="昆虫三维标本体验" hidden>
-  <div class="threegs-toolbar"><p>标本来源 · 窄门 NARROW GATE 数字昆虫档案馆</p><a id="threegs-source" class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
+  <div class="threegs-toolbar" hidden><p>标本来源 · 窄门 NARROW GATE 数字昆虫档案馆</p><a id="threegs-source" class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
   <div class="threegs-workbench">
     <div class="threegs-stage"><iframe id="threegs-scene" title="可旋转、缩放的昆虫三维标本"></iframe></div>
     <section class="bottle-card bottle-sync-card threegs-sync" aria-label="ThreeGS 相框实时同步">
