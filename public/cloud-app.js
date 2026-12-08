@@ -6,7 +6,8 @@ let queueOrder=[],queueChecked=new Set(),queueInitialized=false,queueSignature='
 let quickPlayVisible=false,sizeSwitching=false,controlling=false;
 const BOTTLE_ASSET={url:'/bottle-voyage/amber-passage-800x1280-26s.mp4',fileName:'amber-passage-800x1280-26s.mp4',title:'琥珀航线 · 瓶中帆船（26秒竖版）',bytes:12745799,width:800,height:1280,sha256:'08a0172f54d6dd40a599a25683fa75ec641de86d9d58ddd8c5bd7c4211dd5a38'};
 let bottleImport=null,bottleSend=null,bottleMessage='',bottleProgress=null,bottleJobId='';
-let bottleLiveOperation=null,bottleLiveAttempted=false,bottleLiveInfo={state:'idle',message:''};
+let bottleLiveOperation=null,bottleLiveAttempted=false;
+const liveInfo={bottle:{},threegs:{}};
 const outputSizes=['800x1280','1280x800'];
 const viewTitles={playback:'屏幕播放管理',all:'全部素材',video:'视频素材',image:'图片素材',manage:'删除与恢复内容',bottle:'琥珀航线 · 瓶中世界',threegs:'ThreeGS 体验'};
 const marked=new Set();
@@ -37,13 +38,14 @@ function choose(item,userInitiated=true){
   $('preview').closest('.preview').classList.toggle('landscape',Number(item.width)>Number(item.height));
   if(image)$('preview-image').src='/api/media/'+item.id+'/image';else $('preview').src='/api/media/'+item.id+'/video';if(userInitiated)quickPlayVisible=true;renderLists();renderDevice();
 }
-function setView(next){if(!Object.hasOwn(viewTitles,next))next='playback';if(next!=='bottle'){cancelBottleSend('已退出创作室，自动发送已取消；已导入的视频会保留。');stopBottleLive('已退出自由探索。');bottleLiveAttempted=false;}view=next;history.replaceState(null,'','#'+next);listSignature='';renderLists();renderDevice();}
+function setView(next){if(!Object.hasOwn(viewTitles,next))next='playback';if(next!=='bottle'){cancelBottleSend('已退出创作室，自动发送已取消；已导入的视频会保留。');bottleLiveAttempted=false;}if(bottleLiveOperation&&bottleLiveOperation.view!==next)stopBottleLive('已离开场景，实时同步已停止。');view=next;history.replaceState(null,'','#'+next);listSignature='';renderLists();renderDevice();}
 function renderThreeGS(){
   const active=view==='threegs'&&Boolean(csrf);
   $('threegs-studio').hidden=!active;
   const frame=$('threegs-scene');
-  if(active&&!frame.src)frame.src=$('threegs-source').href;
-  if(!active&&frame.src)frame.removeAttribute('src');
+  if(active&&!frame.dataset.loaded){frame.src='/threegs-viewer/index.html';frame.dataset.loaded='true';}
+  if(!active&&frame.dataset.loaded){frame.removeAttribute('src');delete frame.dataset.loaded;}
+  if(active){renderSceneDevicePicker('threegs-device');renderThreeGSLive();}
 }
 function renderLists(){
   for(const type of ['all','video','image'])$('count-'+type).textContent=library.media.filter(m=>type==='all'||m.kind===type).length;
@@ -120,7 +122,7 @@ function renderDevice(){
   $('loop-label').textContent=status.playlistActive?'轮播列表循环':'单视频循环播放';$('playlist').textContent=overPlaylistLimit?'全部轮播超过 100 段上限':status.playlistActive?'重新开始全部视频轮播':'全部视频自动轮播';
   const next=fromPath(status.nextPath);$('photo-gap-note').textContent=status.loopWaiting?'照片还将停留约 '+(status.remainingSeconds??0)+' 秒，随后播放'+(next?'「'+next.title+'」':'下一段视频'):status.loopGapSeconds>0?'循环之间显示背景照片。关闭开关后直接继续视频。':status.repeatInPlace&&status.loop?'单视频持续循环，循环之间不展示照片。':'照片停留已关闭。';
   $('now-playing').textContent=connected?(status.playing?'设备正在播放：':status.paused?'设备已暂停：':status.kind==='image'?'设备正在显示：':'设备当前内容：')+(current?.title||'设备已有内容')+(status.playlistActive?' · 视频轮播':''):'';
-  const job=library.jobs.find(j=>j.device===d?.id),stateLabels={queued:wifi?'等待屏幕接收':'等待连接助手接收',running:'正在执行设备操作',done:'设备操作成功',error:'设备操作失败'};$('job-status').textContent=job?stateLabels[job.state]+(job.result?.error?'：'+job.result?.error:''):'';if(view==='manage')updateMarked();if(view==='playback')renderQueue();renderSize();renderQuickPlay();renderBottleStudio();
+  const job=library.jobs.find(j=>j.device===d?.id),stateLabels={queued:wifi?'等待屏幕接收':'等待连接助手接收',running:'正在执行设备操作',done:'设备操作成功',error:'设备操作失败'};$('job-status').textContent=job?stateLabels[job.state]+(job.result?.error?'：'+job.result?.error:''):'';if(view==='manage')updateMarked();if(view==='playback')renderQueue();renderSize();renderQuickPlay();renderBottleStudio();if(view==='threegs')renderThreeGS();
 }
 async function refresh(){
   if(!csrf||refreshing)return;refreshing=true;
@@ -188,42 +190,64 @@ function stopBottleLive(message='实时同步已停止。'){
   const previous=bottleLiveOperation;bottleLiveOperation=null;
   if(previous)previous.cancelled=true;
   window.BottleLive?.stop();
-  try{previous?.scene?.setLivePreview(false);}catch{/* The iframe may have unloaded. */}
-  bottleLiveInfo={state:'stopped',message};
+  try{previous?.scene?.setLivePreview?.(false);}catch{/* The iframe may have unloaded. */}
+  const mode=previous?.view||view;
+  if(Object.hasOwn(liveInfo,mode))liveInfo[mode]={state:'stopped',message};
+}
+function liveTargetReady(){return deviceReady()&&deviceTransport()==='usb'&&device()?.status?.live?.capable===true;}
+function liveTargetMatches(operation){
+  return view===operation.view&&csrf===operation.session&&accountKey===operation.account&&device()?.id===operation.deviceId&&liveTargetReady();
+}
+function renderLiveButtons(mode,canStart){
+  const running=bottleLiveOperation?.view===mode;
+  $(mode+'-live-start').disabled=!canStart||!window.BottleLive||busy()||Boolean(bottleLiveOperation);
+  $(mode+'-live-start').textContent=running?'正在同步…':'开始实时同步';
+  $(mode+'-live-stop').hidden=!running;
 }
 function renderBottleLive(active){
-  const target=device(),capable=target?.status?.live?.capable===true&&deviceTransport()==='usb';
-  if(bottleLiveOperation&&(!active||!csrf||bottleLiveOperation.session!==csrf||!deviceReady()||!capable||bottleLiveOperation.account!==accountKey||bottleLiveOperation.deviceId!==target?.id))stopBottleLive('页面或相框已变化，实时同步已停止。');
+  if(bottleLiveOperation?.view==='bottle'&&!liveTargetMatches(bottleLiveOperation))stopBottleLive('页面或相框已变化，实时同步已停止。');
   const auto=Boolean(accountKey)&&localStorage.getItem(accountKey+':bottle-live-auto')!=='off';
   $('bottle-live-auto').checked=auto;
-  $('bottle-live-start').disabled=!active||!deviceReady()||!capable||!window.BottleLive||busy()||Boolean(bottleLiveOperation)||Boolean(bottleSend);
-  $('bottle-live-start').textContent=bottleLiveOperation?'正在同步…':'开始实时同步';
-  $('bottle-live-stop').hidden=!bottleLiveOperation;
-  const fallback=!deviceReady()?'相框连接后，可开启自由探索实时同步。':!capable?'当前连接助手尚不支持实时同步。':'准备就绪，开启后拖动画布即可同步相框视角。';
-  $('bottle-live-status').textContent=bottleLiveInfo.message||fallback;
+  renderLiveButtons('bottle',active&&liveTargetReady()&&!bottleSend);
+  const fallback=!deviceReady()?'相框连接后，可开启自由探索实时同步。':!liveTargetReady()?'当前连接助手尚不支持实时同步。':'准备就绪，开启后拖动画布即可同步相框视角。';
+  $('bottle-live-status').textContent=liveInfo.bottle.message||fallback;
   if(active&&auto&&!bottleLiveAttempted&&!$('bottle-live-start').disabled){bottleLiveAttempted=true;queueMicrotask(()=>startBottleLive());}
 }
-async function startBottleLive(){
-  if(bottleLiveOperation||view!=='bottle'||!csrf||!deviceReady()||deviceTransport()!=='usb'||device()?.status?.live?.capable!==true||busy())return;
-  bottleLiveAttempted=true;
-  const operation={account:accountKey,session:csrf,deviceId:device().id,cancelled:false,scene:null};bottleLiveOperation=operation;
-  const current=()=>bottleLiveOperation===operation&&!operation.cancelled&&view==='bottle'&&csrf===operation.session&&deviceReady()&&deviceTransport()==='usb'&&device()?.status?.live?.capable===true&&accountKey===operation.account&&device()?.id===operation.deviceId;
-  bottleLiveInfo={state:'connecting',message:'正在连接实时同步…'};renderBottleLive(true);
+function renderThreeGSLive(){
+  const scene=$('threegs-scene').contentWindow?.ThreeGS;
+  if(bottleLiveOperation?.view==='threegs'&&(!liveTargetMatches(bottleLiveOperation)||scene?.state==='error'))stopBottleLive('场景或相框已变化，实时同步已停止。');
+  renderLiveButtons('threegs',Boolean(csrf)&&scene?.state==='ready'&&liveTargetReady());
+  const fallback=!deviceReady()?'等待相框连接。':!liveTargetReady()?'请通过 USB 连接支持实时同步的相框助手。':scene?.state==='ready'?'准备就绪，可以开始同步。':'正在加载夜木蜂模型…';
+  const message=scene?.state==='error'?scene.error:liveInfo.threegs.message||fallback;
+  if($('threegs-live-status').textContent!==message)$('threegs-live-status').textContent=message;
+}
+async function startBottleLive(mode='bottle'){
+  if(bottleLiveOperation||view!==mode||!csrf||!liveTargetReady()||busy())return;
+  if(mode==='bottle')bottleLiveAttempted=true;
+  const operation={view:mode,account:accountKey,session:csrf,deviceId:device().id,cancelled:false,scene:null};bottleLiveOperation=operation;
+  const current=()=>bottleLiveOperation===operation&&!operation.cancelled&&liveTargetMatches(operation);
+  const report=(state,message)=>{
+    liveInfo[mode]={state,message};
+    if(mode==='bottle')renderBottleLive(view===mode);else if(view===mode)renderThreeGSLive();
+  };
+  report('connecting','正在连接实时同步…');
   try{
     if(!window.BottleLive)throw Error('实时同步组件未加载，请刷新网页后重试。');
     const deadline=Date.now()+10000;
     while(current()){
-      const scene=$('bottle-scene').contentWindow?.__bottle;
-      if(scene?.canvas){operation.scene=scene;break;}
+      const frame=$(mode+'-scene').contentWindow;
+      const scene=mode==='bottle'?frame?.__bottle:frame?.ThreeGS;
+      if(scene?.state==='error')throw Error(scene.error||'3D 场景加载失败。');
+      if(scene?.canvas&&(mode==='bottle'||scene.state==='ready')){operation.scene=scene;break;}
       if(Date.now()>deadline)throw Error('3D 场景尚未加载，请稍后重试。');
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     if(!current())return;
-    operation.scene.setLivePreview(true);
+    operation.scene.setLivePreview?.(true);
     const session=await api('/api/control',{deviceId:operation.deviceId,action:'liveStart'});
     if(!current())return;
     const connectDeadline=Date.now()+70000;
-    bottleLiveInfo={state:'connecting',message:'正在等待相框助手建立实时连接…'};renderBottleLive(true);
+    report('connecting','正在等待相框助手建立实时连接…');
     while(current()){
       const snapshot=await api('/api/library');
       if(!current())return;
@@ -236,18 +260,20 @@ async function startBottleLive(){
     if(!current())return;
     await window.BottleLive.start({canvas:operation.scene.canvas,deviceId:operation.deviceId,session:session.live,onStatus:status=>{
       if(!current())return;
-      bottleLiveInfo=status;
-      if(['error','stopped'].includes(status.state)){bottleLiveOperation=null;operation.scene?.setLivePreview(false);}
-      renderBottleLive(true);
+      if(['error','stopped'].includes(status.state)){bottleLiveOperation=null;operation.scene?.setLivePreview?.(false);}
+      report(status.state,status.message);
     }});
   }catch(error){
     if(bottleLiveOperation!==operation)return;
-    stopBottleLive(error.message||'实时同步连接未完成，请重试。');
-    bottleLiveInfo.state='error';renderBottleLive(view==='bottle');
+    const message=error.message||'实时同步连接未完成，请重试。';
+    stopBottleLive(message);
+    report('error',message);
   }
 }
-$('bottle-live-start').onclick=startBottleLive;
+$('bottle-live-start').onclick=()=>startBottleLive();
 $('bottle-live-stop').onclick=()=>{stopBottleLive();bottleLiveAttempted=true;renderBottleLive(true);};
+$('threegs-live-start').onclick=()=>startBottleLive('threegs');
+$('threegs-live-stop').onclick=()=>{stopBottleLive();renderThreeGSLive();};
 $('bottle-live-auto').onchange=()=>{if(accountKey)localStorage.setItem(accountKey+':bottle-live-auto',$('bottle-live-auto').checked?'on':'off');if($('bottle-live-auto').checked){bottleLiveAttempted=false;renderBottleLive(view==='bottle');}};
 window.addEventListener?.('pagehide',()=>stopBottleLive('页面已关闭，实时同步已停止。'));
 window.addEventListener?.('hashchange',()=>{
@@ -277,19 +303,22 @@ function bottleCancellation(message){const error=new Error(message);error.name='
 function assertBottleSession(account,session){
   if(!csrf||accountKey!==account||csrf!==session)throw bottleCancellation('登录状态已变化，请重新登录后操作。');
 }
-function renderBottleStudio(){
-  const studio=$('bottle-studio');if(!studio)return;
-  const active=view==='bottle'&&Boolean(csrf),frame=$('bottle-scene');studio.hidden=!active;
-  if(active&&!frame.dataset.bottleLoaded){frame.src=frame.dataset.src||'/bottle-voyage/index.html';frame.dataset.bottleLoaded='true';}
-  if(!active&&frame.dataset.bottleLoaded){frame.src='about:blank';frame.removeAttribute('src');delete frame.dataset.bottleLoaded;}
-  if(bottleSend&&(view!=='bottle'||accountKey!==bottleSend.account||csrf!==bottleSend.session||$('devices').value!==bottleSend.deviceId))cancelBottleSend('页面或设备已变化，自动发送已取消；视频会保留在素材库。');
-  const picker=$('bottle-device'),signature=JSON.stringify(library.devices.map(item=>[item.id,item.name,item.online,item.status?.connected]));
+function renderSceneDevicePicker(id){
+  const picker=$(id),signature=JSON.stringify(library.devices.map(item=>[item.id,item.name,item.online,item.status?.connected]));
   if(picker.dataset.devices!==signature){
     picker.dataset.devices=signature;picker.replaceChildren();
     for(const item of library.devices){const option=element('option',item.name+(item.online&&item.status?.connected?' · 已连接':' · 未就绪'));option.value=item.id;picker.append(option);}
     if(!library.devices.length){const option=element('option','尚未绑定相框');option.value='';picker.append(option);}
   }
   picker.value=$('devices').value;picker.disabled=!csrf||!library.devices.length;
+}
+function renderBottleStudio(){
+  const studio=$('bottle-studio');if(!studio)return;
+  const active=view==='bottle'&&Boolean(csrf),frame=$('bottle-scene');studio.hidden=!active;
+  if(active&&!frame.dataset.bottleLoaded){frame.src=frame.dataset.src||'/bottle-voyage/index.html';frame.dataset.bottleLoaded='true';}
+  if(!active&&frame.dataset.bottleLoaded){frame.src='about:blank';frame.removeAttribute('src');delete frame.dataset.bottleLoaded;}
+  if(bottleSend&&(view!=='bottle'||accountKey!==bottleSend.account||csrf!==bottleSend.session||$('devices').value!==bottleSend.deviceId))cancelBottleSend('页面或设备已变化，自动发送已取消；视频会保留在素材库。');
+  renderSceneDevicePicker('bottle-device');
   const target=device(),ready=deviceReady(),item=bottleMedia(),pending=Boolean(bottleImport||bottleSend);
   $('bottle-connection').textContent=!target?'先在“播放管理”中绑定相框。':ready?target.name+'已连接。':target.name+'尚未就绪。请检查相框连接。';
   renderBottleLive(active);
@@ -416,7 +445,7 @@ async function sendBottle(){
   }catch(error){bottleMessage=error.message;if(error.name!=='AbortError')toast(error.message);}
   finally{if(bottleSend===operation)bottleSend=null;renderBottleStudio();}
 }
-$('bottle-device').onchange=()=>{cancelBottleSend('已切换设备，请重新点击发送。');stopBottleLive('已切换相框。');bottleLiveAttempted=false;$('devices').value=$('bottle-device').value;renderDevice();};
+for(const id of ['bottle-device','threegs-device'])$(id).onchange=()=>{$('devices').value=$(id).value;$('devices').onchange();};
 $('bottle-save').onclick=()=>saveBottle().catch(error=>{bottleMessage=error.message;renderBottleStudio();toast(error.message);});
 $('bottle-send').onclick=sendBottle;
 $('upload-file').onchange=async()=>{

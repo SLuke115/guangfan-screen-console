@@ -1,0 +1,60 @@
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #f5f4f2;
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+.viewer {
+  position: relative;
+  width: min(100vw, 62.5vh);
+  height: min(100vh, 160vw);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+canvas:active { cursor: grabbing; }
+
+.status {
+  position: absolute;
+  top: 50%;
+  left: 10%;
+  right: 10%;
+  margin: 0;
+  transform: translateY(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.reset {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 10px;
+  color: inherit;
+  background: #181818df;
+  border: 1px solid #777;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+canvas:focus-visible, .reset:focus-visible {
+  outline: 2px solid #e2b769;
+  outline-offset: -2px;
+}

@@ -32,5 +32,9 @@ nav{display:flex;flex-direction:column;gap:8px}.nav-item{background:transparent;
 .threegs-toolbar p{margin:0;color:#627668;font-size:.875rem}
 .threegs-toolbar .button{font-size:.875rem}
 .nav-item[data-view="threegs"]{white-space:nowrap}
-#threegs-scene{display:block;width:100%;height:clamp(490px,calc(100svh - 210px),940px);border:1px solid #d4ded0;border-radius:18px;background:#202522}
-@media(max-width:760px){#threegs-scene{height:max(510px,72svh);border-radius:14px}}
+.threegs-workbench{display:grid;grid-template-columns:minmax(0,1fr) clamp(200px,25vw,280px);gap:16px;align-items:start}
+.threegs-stage{display:grid;place-items:center;min-width:0;overflow:hidden;border-radius:18px;background:#000}
+#threegs-scene{display:block;width:min(100%,475px);aspect-ratio:5/8;border:0}
+.threegs-sync h2{margin:0;font-size:1.1rem}
+.threegs-sync #threegs-live-status{font-size:.875rem;color:#244f36;overflow-wrap:anywhere}
+@media(max-width:760px){.threegs-workbench{grid-template-columns:1fr}.threegs-sync{order:-1}.threegs-stage{border-radius:14px}}

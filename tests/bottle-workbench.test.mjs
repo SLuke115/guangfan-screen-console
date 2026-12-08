@@ -284,7 +284,7 @@ await liveFailed.runTimers(1200);
 await liveFailed.exec('refresh()'); await settle();
 assert.equal(liveFailed.liveStarts.length, 1, 'Connection errors do not create an automatic retry loop');
 assert.equal(liveControls(liveFailed).length, 1);
-assert.equal(liveFailed.exec('bottleLiveInfo.state'), 'error');
+assert.equal(liveFailed.exec('liveInfo.bottle.state'), 'error');
 assert.equal(liveFailed.livePreviews.at(-1), false);
 
 for (const reason of ['navigation', 'device', 'account']) {
@@ -340,4 +340,28 @@ autoOff.exec("setView('all');setView('bottle')");
 await settle();
 assert.equal(autoOff.preferences.get('screen-cloud:owner-a:bottle-live-auto'), 'off');
 assert.equal(liveControls(autoOff).length, 1, 'Auto-off remains respected when returning to exploration');
+
+const threeGS = harness();
+configureLive(threeGS);
+threeGS.preferences.set('screen-cloud:owner-a:bottle-live-auto', 'off');
+await threeGS.login();
+const bee = { state: 'loading', canvas: { width: 800, height: 1280 } };
+threeGS.get('threegs-scene').contentWindow = { ThreeGS: bee };
+threeGS.exec("setView('threegs')");
+assert.equal(threeGS.get('threegs-live-start').disabled, true);
+assert.equal(liveControls(threeGS).length, 0);
+bee.state = 'ready';
+threeGS.exec('renderThreeGS()');
+assert.equal(threeGS.get('threegs-live-start').disabled, false);
+const connectingThreeGS = threeGS.get('threegs-live-start').onclick();
+await settle();
+threeGS.remote().jobs[0].state = 'done';
+await threeGS.runTimers(1200);
+await connectingThreeGS;
+assert.equal(threeGS.liveStarts[0].canvas, bee.canvas, 'The sender uses the actual ThreeGS viewer canvas');
+assert.equal(threeGS.liveStarts[0].deviceId, 'frame-a');
+threeGS.exec("setView('all')");
+assert.equal(threeGS.exec('bottleLiveOperation'), null);
+assert.equal(threeGS.get('threegs-studio').hidden, true);
+assert.equal(liveControls(threeGS).length, 1);
 console.log('Live workbench checks passed: capability/auth guards, deferred startup, cancellation, manual stop, error retry guard and persisted auto preference.');

@@ -21,8 +21,18 @@ const consoleMarkup = `
   </div>
 </section>
 <section id="threegs-studio" aria-label="夜木蜂高斯溅射场景" hidden>
-  <div class="threegs-toolbar"><p>来源 · 窄门数字昆虫档案馆</p><a id="threegs-source" class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
-  <iframe id="threegs-scene" title="窄门数字昆虫档案馆 · 夜木蜂" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+  <div class="threegs-toolbar"><p>来源 · 窄门数字昆虫档案馆</p><a class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
+  <div class="threegs-workbench">
+    <div class="threegs-stage"><iframe id="threegs-scene" title="可旋转、缩放的夜木蜂高斯溅射场景"></iframe></div>
+    <section class="bottle-card bottle-sync-card threegs-sync" aria-label="ThreeGS 相框实时同步">
+      <h2>相框实时同步</h2>
+      <label for="threegs-device">选择相框</label>
+      <select id="threegs-device"><option value="">尚未绑定相框</option></select>
+      <div class="bottle-actions"><button id="threegs-live-start" class="primary" type="button" disabled>开始实时同步</button><button id="threegs-live-stop" type="button" hidden>停止同步</button></div>
+      <p id="threegs-live-status" role="status">正在读取相框连接。</p>
+      <p class="bottle-note">拖动旋转，滚轮缩放。同步期间请保留此页面。</p>
+    </section>
+  </div>
 </section>
 <section id="current-content"><div class="playback-summary"><h2>设备当前内容</h2><strong id="current-title">正在读取设备</strong><p id="current-detail" class="muted"></p><span id="current-badge" class="pill">待连接</span><p id="playlist-status" role="status" class="muted"></p><div class="current-actions"><button id="select-current">选择当前素材</button><button id="show-all">查看全部素材</button></div></div></section><div class="layout"><section class="library">
 <section class="upload-box"><div class="upload-icon">↑</div><div><h2>上传视频或图片</h2><p><span id="preparation-note">屏幕联网后自动制作，原文件保留。</span><br>MP4 / MOV / WebM · 最大 90 MB · 最长 10 分钟<br>JPG / PNG / WebP · 最大 30 MB · 1600 万像素</p></div><div class="upload-options"><label for="upload-size">自动制作规格</label><select id="upload-size"><option value="800x1280">800 × 1280（竖屏）</option><option value="1280x800">1280 × 800（横屏）</option></select><p id="upload-size-note" class="muted" role="status">按所选规格等比铺满，不拉伸。</p></div><label id="choose-file" class="button primary" for="upload-file">选择文件</label><input id="upload-file" type="file" accept=".mp4,.mov,.webm,.jpg,.jpeg,.png,.webp" hidden><p id="upload-help" class="upload-help">屏幕需保持供电和 Wi-Fi 联网。离线时原文件保留，恢复连接后继续处理。</p><div id="upload-state" role="status" hidden><progress id="upload-progress" max="100"></progress><span id="upload-message"></span></div></section>

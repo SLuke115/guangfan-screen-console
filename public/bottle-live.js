@@ -18,7 +18,7 @@
     const session = options?.session?.live || options?.session;
     if (!options?.canvas || typeof options.canvas.getContext !== 'function'
         || !options.deviceId || typeof options.deviceId !== 'string') {
-      throw new Error('请先选择相框并打开瓶中帆船。');
+      throw new Error('请先选择相框并打开三维场景。');
     }
     if (!session || !/^[a-f0-9]{48}$/.test(session.token || '')
         || session.width !== WIDTH || session.height !== HEIGHT || session.fps !== FPS
