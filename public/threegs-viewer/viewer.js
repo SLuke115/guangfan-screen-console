@@ -17,11 +17,6 @@
       id: '3', name: '中华扁锹甲', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F002%20%E4%B8%AD%E5%8D%8E%E6%89%81%E9%94%B9%E7%94%B2%20%E6%A8%A1%E5%9E%8B_c25f9ffb78984a688ba5abeda6a6b6a8.sog',
       center: [-1.336, -2.749, .102], upright: [-88.12, 6.09, -89.01], orbitDistance: 76, spinDistance: 84,
     },
-    {
-      id: '95', name: '帝王虹蜣螂', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F027_3a66cd2fb3ee4c9a945fabd0b2325215.sog',
-      center: [-.61, -.83, .02], upright: [-90, 0, -90], orbit: [-90, 0, -90],
-      home: { yaw: .2, pitch: .18 }, orbitDistance: 88, spinDistance: 98,
-    },
   ];
   const WIDTH = 800;
   const HEIGHT = 1280;

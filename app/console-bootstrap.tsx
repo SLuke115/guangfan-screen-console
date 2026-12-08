@@ -12,7 +12,7 @@ export default function ConsoleBootstrap() {
     live.dataset.cloudConsoleBootstrap = "true";
     const start = () => {
       const script = document.createElement("script");
-      script.src = "/cloud-app.js?v=threegs-specimens";
+      script.src = "/cloud-app.js?v=threegs-catalog-2";
       script.async = true;
       document.body.appendChild(script);
     };
