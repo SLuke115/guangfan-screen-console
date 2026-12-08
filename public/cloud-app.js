@@ -215,9 +215,9 @@ function renderBottleLive(active){
 }
 function renderThreeGSLive(){
   const scene=$('threegs-scene').contentWindow?.ThreeGS;
-  const autoRotate=$('threegs-auto-rotate');
-  autoRotate.disabled=!csrf||scene?.state!=='ready';
-  autoRotate.checked=Boolean(scene?.autoRotate);
+  const rotationMode=$('threegs-rotation-mode');
+  rotationMode.disabled=!csrf||scene?.state!=='ready';
+  rotationMode.value=scene?.rotationMode||'off';
   if(bottleLiveOperation?.view==='threegs'&&(!liveTargetMatches(bottleLiveOperation)||scene?.state==='error'))stopBottleLive('场景或相框已变化，实时同步已停止。');
   renderLiveButtons('threegs',Boolean(csrf)&&scene?.state==='ready'&&liveTargetReady());
   const fallback=!deviceReady()?'等待相框连接。':!liveTargetReady()?'请通过 USB 连接支持实时同步的相框助手。':scene?.state==='ready'?'准备就绪，可以开始同步。':'正在加载夜木蜂模型…';
@@ -277,9 +277,9 @@ $('bottle-live-start').onclick=()=>startBottleLive();
 $('bottle-live-stop').onclick=()=>{stopBottleLive();bottleLiveAttempted=true;renderBottleLive(true);};
 $('threegs-live-start').onclick=()=>startBottleLive('threegs');
 $('threegs-live-stop').onclick=()=>{stopBottleLive();renderThreeGSLive();};
-$('threegs-auto-rotate').onchange=event=>{
+$('threegs-rotation-mode').onchange=event=>{
   const scene=$('threegs-scene').contentWindow?.ThreeGS;
-  if(scene?.state==='ready')scene.autoRotate=event.currentTarget.checked;
+  if(scene?.state==='ready')scene.rotationMode=event.currentTarget.value;
 };
 $('bottle-live-auto').onchange=()=>{if(accountKey)localStorage.setItem(accountKey+':bottle-live-auto',$('bottle-live-auto').checked?'on':'off');if($('bottle-live-auto').checked){bottleLiveAttempted=false;renderBottleLive(view==='bottle');}};
 window.addEventListener?.('pagehide',()=>stopBottleLive('页面已关闭，实时同步已停止。'));

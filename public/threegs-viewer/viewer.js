@@ -6,16 +6,24 @@
   const MODEL_URL = 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog';
   const WIDTH = 800;
   const HEIGHT = 1280;
-  const TURN_SECONDS = 30;
+  const ORBIT_SECONDS = 30;
+  const SPIN_SECONDS = 16;
   const HOME = { yaw: 0.48, pitch: 0.56, distance: 126 };
+  const UPRIGHT_VIEW = { yaw: 0, pitch: 0, distance: 106 };
+  // The scanned bee points almost along +X after its 180° import correction.
+  const UPRIGHT_ROLL = 268.35;
   const TARGET = [0, -0.2, -1.5];
   const canvas = document.getElementById('scene');
   const status = document.getElementById('status');
   const reset = document.getElementById('reset');
-  const display = window.ThreeGS = { canvas, state: 'loading', error: null, autoRotate: false };
+  const display = window.ThreeGS = { canvas, state: 'loading', error: null, rotationMode: 'off' };
   const view = { ...HOME };
   let app;
   let camera;
+  let specimen;
+  let spinPivot;
+  let upright = false;
+  let spinDegrees = 0;
   let pointer = null;
   let lastX = 0;
   let lastY = 0;
@@ -89,7 +97,11 @@
   }
 
   function resetView() {
-    Object.assign(view, HOME);
+    upright = display.rotationMode === 'spin';
+    spinDegrees = 0;
+    spinPivot.setLocalEulerAngles(0, 0, 0);
+    specimen.setLocalEulerAngles(0, 0, upright ? UPRIGHT_ROLL : 180);
+    Object.assign(view, upright ? UPRIGHT_VIEW : HOME);
     moveCamera();
   }
 
@@ -143,8 +155,14 @@
       moveCamera();
       setControls();
       app.on('update', (seconds) => {
-        if (display.autoRotate && display.state === 'ready' && pointer === null) {
-          rotate(-2 * Math.PI * seconds / TURN_SECONDS, 0);
+        if (display.state !== 'ready' || pointer !== null) return;
+        if (display.rotationMode === 'orbit') {
+          if (upright) resetView();
+          rotate(-2 * Math.PI * seconds / ORBIT_SECONDS, 0);
+        } else if (display.rotationMode === 'spin') {
+          if (!upright) resetView();
+          spinDegrees = (spinDegrees + 360 * seconds / SPIN_SECONDS) % 360;
+          spinPivot.setLocalEulerAngles(0, spinDegrees, 0);
         }
       });
       app.start();
@@ -160,10 +178,14 @@
     splat.once('error', (error) => fail('夜木蜂数据加载失败。请检查网络后刷新。', error));
     splat.once('load', () => {
       try {
-        const model = new pc.Entity('夜木蜂');
-        model.addComponent('gsplat', { asset: splat });
-        model.setLocalEulerAngles(0, 0, 180);
-        app.root.addChild(model);
+        spinPivot = new pc.Entity('标本自转轴');
+        spinPivot.setLocalPosition(...TARGET);
+        specimen = new pc.Entity('夜木蜂');
+        specimen.addComponent('gsplat', { asset: splat });
+        specimen.setLocalPosition(-TARGET[0], -TARGET[1], -TARGET[2]);
+        specimen.setLocalEulerAngles(0, 0, 180);
+        spinPivot.addChild(specimen);
+        app.root.addChild(spinPivot);
         confirmRender();
       } catch (error) {
         fail('夜木蜂已下载，但无法渲染。', error);
