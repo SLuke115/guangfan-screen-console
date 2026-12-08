@@ -43,7 +43,7 @@ function renderThreeGS(){
   const active=view==='threegs'&&Boolean(csrf);
   $('threegs-studio').hidden=!active;
   const frame=$('threegs-scene');
-  if(active&&!frame.dataset.loaded){frame.src='/threegs-viewer/index.html';frame.dataset.loaded='true';}
+  if(active&&!frame.dataset.loaded){frame.src='/threegs-viewer/index.html?v=specimens';frame.dataset.loaded='true';}
   if(!active&&frame.dataset.loaded){frame.removeAttribute('src');delete frame.dataset.loaded;}
   if(active){renderSceneDevicePicker('threegs-device');renderThreeGSLive();}
 }

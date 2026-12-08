@@ -166,8 +166,13 @@
     status.hidden = false;
     reset.hidden = true;
     const asset = new pc.Asset(next.name, 'gsplat', { url: next.model, filename: `${next.id}.sog` });
+    let settled = false;
+    const timeout = setTimeout(() => loadFailed(new Error('Specimen load timed out.')), 75000);
 
     function loadFailed(error) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
       asset.unload();
       app.assets.remove(asset);
       const message = `${next.name}加载失败，请检查网络后重试。`;
@@ -180,10 +185,15 @@
       display.error = message;
       status.hidden = true;
       reset.hidden = false;
+      console.error(error);
     }
 
     asset.once('error', loadFailed);
     asset.once('load', () => {
+      if (settled) {
+        asset.unload();
+        return;
+      }
       const pivot = new pc.Entity('标本自转轴');
       const pose = new pc.Entity('标本朝向');
       try {
@@ -198,6 +208,8 @@
         loadFailed(error);
         return;
       }
+      settled = true;
+      clearTimeout(timeout);
       if (specimenAsset) {
         spinPivot.destroy();
         specimenAsset.unload();
