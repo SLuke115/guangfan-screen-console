@@ -6,12 +6,13 @@
   const MODEL_URL = 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog';
   const WIDTH = 800;
   const HEIGHT = 1280;
+  const TURN_SECONDS = 30;
   const HOME = { yaw: 0.48, pitch: 0.56, distance: 126 };
   const TARGET = [0, -0.2, -1.5];
   const canvas = document.getElementById('scene');
   const status = document.getElementById('status');
   const reset = document.getElementById('reset');
-  const display = window.ThreeGS = { canvas, state: 'loading', error: null };
+  const display = window.ThreeGS = { canvas, state: 'loading', error: null, autoRotate: false };
   const view = { ...HOME };
   let app;
   let camera;
@@ -141,6 +142,11 @@
       app.root.addChild(camera);
       moveCamera();
       setControls();
+      app.on('update', (seconds) => {
+        if (display.autoRotate && display.state === 'ready' && pointer === null) {
+          rotate(-2 * Math.PI * seconds / TURN_SECONDS, 0);
+        }
+      });
       app.start();
       canvas.addEventListener('webglcontextlost', () => {
         fail('3D 显示连接中断。请刷新后重试。');

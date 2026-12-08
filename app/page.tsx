@@ -29,6 +29,7 @@ const consoleMarkup = `
       <label for="threegs-device">选择相框</label>
       <select id="threegs-device"><option value="">尚未绑定相框</option></select>
       <div class="bottle-actions"><button id="threegs-live-start" class="primary" type="button" disabled>开始实时同步</button><button id="threegs-live-stop" type="button" hidden>停止同步</button></div>
+      <label class="check-line"><input id="threegs-auto-rotate" type="checkbox" disabled>自动旋转（从左向右）</label>
       <p id="threegs-live-status" role="status">正在读取相框连接。</p>
       <p class="bottle-note">拖动旋转，滚轮缩放。同步期间请保留此页面。</p>
     </section>
