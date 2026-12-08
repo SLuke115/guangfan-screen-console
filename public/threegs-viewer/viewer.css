@@ -3,9 +3,9 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #000;
-  color: #f5f4f2;
-  color-scheme: dark;
+  background: #fff;
+  color: #242424;
+  color-scheme: light;
   font: 14px/1.5 system-ui, sans-serif;
 }
 
@@ -46,7 +46,7 @@ canvas:active { cursor: grabbing; }
   right: 12px;
   bottom: 12px;
   padding: 6px 10px;
-  color: inherit;
+  color: #f5f4f2;
   background: #181818df;
   border: 1px solid #777;
   border-radius: 6px;

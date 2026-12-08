@@ -103,8 +103,10 @@
       try {
         context.drawImage(canvas, 0, 0, probe.width, probe.height);
         const pixels = context.getImageData(0, 0, probe.width, probe.height).data;
-        for (let i = 0; i < pixels.length; i += 4) {
-          if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) <= 12) continue;
+        // A white clear or an uninitialized framebuffer is not a rendered model.
+        const backgroundRendered = pixels[0] >= 250 && pixels[1] >= 250 && pixels[2] >= 250;
+        const subjectRendered = pixels.some((value, index) => index % 4 !== 3 && value < 230);
+        if (backgroundRendered && subjectRendered) {
           display.state = 'ready';
           status.hidden = true;
           reset.hidden = false;
@@ -134,7 +136,7 @@
       app.setCanvasResolution(pc.RESOLUTION_FIXED, WIDTH, HEIGHT);
       camera = new pc.Entity('Camera');
       camera.addComponent('camera', {
-        clearColor: new pc.Color(0, 0, 0, 1), nearClip: .1, farClip: 600, fov: 44,
+        clearColor: new pc.Color(1, 1, 1, 1), nearClip: .1, farClip: 600, fov: 44,
       });
       app.root.addChild(camera);
       moveCamera();

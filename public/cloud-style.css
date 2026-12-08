@@ -33,7 +33,7 @@ nav{display:flex;flex-direction:column;gap:8px}.nav-item{background:transparent;
 .threegs-toolbar .button{font-size:.875rem}
 .nav-item[data-view="threegs"]{white-space:nowrap}
 .threegs-workbench{display:grid;grid-template-columns:minmax(0,1fr) clamp(200px,25vw,280px);gap:16px;align-items:start}
-.threegs-stage{display:grid;place-items:center;min-width:0;overflow:hidden;border-radius:18px;background:#000}
+.threegs-stage{display:grid;place-items:center;min-width:0;overflow:hidden;border-radius:18px;background:#fff}
 #threegs-scene{display:block;width:min(100%,475px);aspect-ratio:5/8;border:0}
 .threegs-sync h2{margin:0;font-size:1.1rem}
 .threegs-sync #threegs-live-status{font-size:.875rem;color:#244f36;overflow-wrap:anywhere}
