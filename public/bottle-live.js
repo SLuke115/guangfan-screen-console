@@ -5,11 +5,17 @@
   const HEIGHT = 1280;
   const FPS = 24;
   const MAX_BUFFER = 256 * 1024;
-  const CONNECT_MESSAGE = '未能连接本机助手。请确认助手已启动，并在浏览器提示中允许本地网络访问后重试。';
+  const english = global.document?.documentElement?.lang === 'en';
+  const copy = (zh, en) => english ? en : zh;
+  const CONNECT_MESSAGE = copy('未能连接本机助手。请确认助手已启动，并在浏览器提示中允许本地网络访问后重试。', 'Could not connect to the local assistant. Start it, allow local network access when the browser asks, and try again.');
+  const INVALID_ADDRESS = copy('本机助手地址无效。', 'The local assistant address is invalid.');
+  const DISCONNECTED = copy('本机连接已断开，请检查助手和 USB 后重新连接。', 'The local connection was lost. Check the assistant and USB connection, then reconnect.');
+  const CONGESTED = copy('连接暂时拥堵，正在同步最新画面。', 'The connection is busy. Syncing the newest frame.');
+  const INVALID_RESPONSE = copy('本机助手返回了无效响应，请重新连接。', 'The local assistant sent an invalid response. Reconnect and try again.');
   let active = null;
 
   function abortError() {
-    const error = new Error('实时投屏已取消。');
+    const error = new Error(copy('实时投屏已取消。', 'Live sync was canceled.'));
     error.name = 'AbortError';
     return error;
   }
@@ -18,23 +24,23 @@
     const session = options?.session?.live || options?.session;
     if (!options?.canvas || typeof options.canvas.getContext !== 'function'
         || !options.deviceId || typeof options.deviceId !== 'string') {
-      throw new Error('请先选择相框并打开三维场景。');
+      throw new Error(copy('请先选择相框并打开三维场景。', 'Select a frame and open a 3D scene first.'));
     }
     if (!session || !/^[a-f0-9]{48}$/.test(session.token || '')
         || session.width !== WIDTH || session.height !== HEIGHT || session.fps !== FPS
         || !Number.isFinite(session.expiresIn) || session.expiresIn <= 0) {
-      throw new Error('实时投屏会话无效，请重新连接。');
+      throw new Error(copy('实时投屏会话无效，请重新连接。', 'The live sync session is invalid. Reconnect and try again.'));
     }
     let endpoint;
-    try { endpoint = new URL(session.endpoint); } catch { throw new Error('本机助手地址无效。'); }
+    try { endpoint = new URL(session.endpoint); } catch { throw new Error(INVALID_ADDRESS); }
     if (endpoint.protocol !== 'ws:' || endpoint.hostname !== '127.0.0.1'
         || endpoint.port !== '18769' || endpoint.pathname !== '/bottle'
         || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-      throw new Error('本机助手地址无效。');
+      throw new Error(INVALID_ADDRESS);
     }
-    if (global.isSecureContext === false) throw new Error('请通过 HTTPS 网站打开实时投屏。');
+    if (global.isSecureContext === false) throw new Error(copy('请通过 HTTPS 网站打开实时投屏。', 'Open this site over HTTPS to use live sync.'));
     if (!global.VideoEncoder || !global.VideoFrame || !global.WebSocket) {
-      throw new Error('此浏览器暂不支持实时画面编码，请使用最新版 Chrome 后重试。');
+      throw new Error(copy('此浏览器暂不支持实时画面编码，请使用最新版 Chrome 后重试。', 'This browser does not support live video encoding. Try the latest version of Chrome.'));
     }
     return session;
   }
@@ -50,7 +56,7 @@
       const result = await global.VideoEncoder.isConfigSupported(config);
       if (result.supported) return config;
     }
-    throw new Error('此浏览器未提供可用的 H.264 实时编码器，请使用最新版 Chrome 后重试。');
+    throw new Error(copy('此浏览器未提供可用的 H.264 实时编码器，请使用最新版 Chrome 后重试。', 'This browser has no available H.264 encoder for live sync. Try the latest version of Chrome.'));
   }
 
   function createController(options, session) {
@@ -60,7 +66,7 @@
     output.width = WIDTH;
     output.height = HEIGHT;
     const context = output.getContext('2d', { alpha: false, desynchronized: true });
-    if (!context) throw new Error('无法建立实时画面，请刷新页面后重试。');
+    if (!context) throw new Error(copy('无法建立实时画面，请刷新页面后重试。', 'Could not prepare the live feed. Refresh the page and try again.'));
     const stats = { sent: 0, sentBytes: 0, dropped: 0, acknowledgements: 0,
       acknowledgedFrames: 0, rejectedFrames: 0, lastAcknowledgedSequence: -1,
       helperQueue: 0, pendingBytes: 0, encodeQueue: 0 };
@@ -74,7 +80,7 @@
       deviceId: options.deviceId,
       get state() { return state; },
       get stats() { return { ...stats }; },
-      stop() { finish('stopped', '实时投屏已停止。'); },
+      stop() { finish('stopped', copy('实时投屏已停止。', 'Live sync has stopped.')); },
     };
 
     function notify(message, force = false) {
@@ -112,10 +118,10 @@
     }
 
     function visibility() {
-      if (document.visibilityState === 'hidden') finish('stopped', '页面已切到后台，实时投屏已停止。');
+      if (document.visibilityState === 'hidden') finish('stopped', copy('页面已切到后台，实时投屏已停止。', 'Live sync stopped when this page moved to the background.'));
     }
 
-    function pagehide() { finish('stopped', '已离开页面，实时投屏已停止。'); }
+    function pagehide() { finish('stopped', copy('已离开页面，实时投屏已停止。', 'Live sync stopped when you left the page.')); }
 
     function dropped() {
       stats.dropped++;
@@ -124,12 +130,12 @@
 
     function encoded(chunk) {
       if (stopped) return;
-      if (socket.readyState !== 1) return fail('本机连接已断开，请检查助手和 USB 后重新连接。');
+      if (socket.readyState !== 1) return fail(DISCONNECTED);
       if ((requireKey && chunk.type !== 'key')
           || socket.bufferedAmount + chunk.byteLength > MAX_BUFFER) {
         dropped();
         requireKey = true;
-        notify('连接暂时拥堵，正在同步最新画面。');
+        notify(CONGESTED);
         return;
       }
       try {
@@ -139,15 +145,17 @@
         if (chunk.type === 'key') requireKey = false;
         stats.sent++;
         stats.sentBytes += bytes.byteLength;
-        notify(state === 'streaming' ? '实时画面通道正在同步。' : '已连接，正在等待相框接收画面。');
-      } catch { fail('画面发送中断，请检查助手和 USB 后重新连接。'); }
+        notify(state === 'streaming'
+          ? copy('实时画面通道正在同步。', 'Live sync is active.')
+          : copy('已连接，正在等待相框接收画面。', 'Connected. Waiting for the frame to receive video.'));
+      } catch { fail(copy('画面发送中断，请检查助手和 USB 后重新连接。', 'The feed was interrupted. Check the assistant and USB connection, then reconnect.')); }
     }
 
     function capture(now) {
       if (stopped) return;
       animation = global.requestAnimationFrame(capture);
       if (document.visibilityState === 'hidden' || source.isConnected === false) {
-        finish('stopped', '画面已关闭，实时投屏已停止。');
+        finish('stopped', copy('画面已关闭，实时投屏已停止。', 'Live sync stopped when the scene closed.'));
         return;
       }
       if (now < nextFrameAt) return;
@@ -155,7 +163,7 @@
       nextFrameAt = now + interval - (now - nextFrameAt) % interval;
       if (encoder.encodeQueueSize >= 2 || socket.bufferedAmount >= MAX_BUFFER) {
         dropped();
-        notify('连接暂时拥堵，正在同步最新画面。');
+        notify(CONGESTED);
         return;
       }
       if (!source.width || !source.height) return;
@@ -172,18 +180,18 @@
         encoder.encode(frame, { keyFrame });
         lastTimestamp = timestamp;
         if (keyFrame) { lastKeyAt = now; wantKey = false; }
-      } catch { fail('无法读取或编码瓶中画面，请重新打开创作室后重试。'); }
+      } catch { fail(copy('无法读取或编码瓶中画面，请重新打开创作室后重试。', 'Could not capture or encode the scene. Reopen the scene and try again.')); }
       finally { frame?.close(); }
     }
 
     function message(event, config) {
       if (stopped) return;
       if (typeof event.data !== 'string' || event.data.length > 8192) {
-        fail('本机助手返回了无效响应，请重新连接。');
+        fail(INVALID_RESPONSE);
         return;
       }
       let data;
-      try { data = JSON.parse(event.data); } catch { return fail('本机助手返回了无效响应，请重新连接。'); }
+      try { data = JSON.parse(event.data); } catch { return fail(INVALID_RESPONSE); }
       if (!data || typeof data !== 'object') return;
       if (data.type === 'ping') {
         try { socket.send(JSON.stringify({ type: 'pong' })); } catch { fail(CONNECT_MESSAGE); }
@@ -191,13 +199,13 @@
         global.clearTimeout(timeout);
         try {
           encoder = new global.VideoEncoder({ output: encoded,
-            error: () => fail('实时画面编码中断，请重新连接。') });
+            error: () => fail(copy('实时画面编码中断，请重新连接。', 'Live video encoding was interrupted. Reconnect and try again.')) });
           encoder.configure(config);
           state = 'ready';
-          notify('本机助手已连接，正在同步画面。', true);
+          notify(copy('本机助手已连接，正在同步画面。', 'Local assistant connected. Syncing video.'), true);
           animation = global.requestAnimationFrame(capture);
           resolveReady(handle);
-        } catch { fail('无法启动实时 H.264 编码，请重新连接。'); }
+        } catch { fail(copy('无法启动实时 H.264 编码，请重新连接。', 'Could not start live H.264 encoding. Reconnect and try again.')); }
       } else if (data.type === 'ack' && encoder) {
         if (!Number.isSafeInteger(data.seq) || data.seq < 0
             || data.seq <= stats.lastAcknowledgedSequence) return;
@@ -212,30 +220,30 @@
           stats.acknowledgedFrames++;
           const firstAck = state !== 'streaming';
           state = 'streaming';
-          notify('相框通道已接收画面，正在同步。', firstAck);
+          notify(copy('相框通道已接收画面，正在同步。', 'The frame is receiving the live feed.'), firstAck);
         } else if (data.accepted === false) {
           stats.rejectedFrames++;
           state = 'ready';
-          notify('相框正在等待关键画面，正在重新同步。');
+          notify(copy('相框正在等待关键画面，正在重新同步。', 'Waiting for a keyframe to resync.'));
         }
       } else if (data.type === 'stats' && encoder) {
         if (Number.isSafeInteger(data.queue) && data.queue >= 0) stats.helperQueue = data.queue;
       } else if (data.type === 'error') {
-        fail('相框实时画面未能启动，请检查本机助手、USB 和相框连接后重试。');
+        fail(copy('相框实时画面未能启动，请检查本机助手、USB 和相框连接后重试。', 'Live sync could not start. Check the local assistant, USB connection, and frame, then try again.'));
       }
     }
 
     async function connect() {
       document.addEventListener('visibilitychange', visibility);
       global.addEventListener('pagehide', pagehide);
-      notify('正在连接本机助手，请允许浏览器访问本机连接。', true);
+      notify(copy('正在连接本机助手，请允许浏览器访问本机连接。', 'Connecting to the local assistant. Allow local network access if your browser asks.'), true);
       const setup = async () => {
-        if (document.visibilityState === 'hidden') throw new Error('请将页面切回前台后再启动实时投屏。');
+        if (document.visibilityState === 'hidden') throw new Error(copy('请将页面切回前台后再启动实时投屏。', 'Return to this page before starting live sync.'));
         if (global.navigator?.permissions) {
           try {
             const permission = await global.navigator.permissions.query({ name: 'loopback-network' });
             if (permission.state === 'denied') {
-              throw new Error('浏览器未允许本机访问。请在网站权限中允许本地网络访问后重试。');
+          throw new Error(copy('浏览器未允许本机访问。请在网站权限中允许本地网络访问后重试。', 'Local network access is blocked. Allow it in this site’s browser permissions and try again.'));
             }
           } catch (error) {
             if (error.name !== 'TypeError') throw error;
@@ -260,7 +268,7 @@
           socket.onmessage = event => message(event, config);
           socket.onerror = () => fail(CONNECT_MESSAGE);
           socket.onclose = () => {
-            if (!stopped) fail('本机连接已断开，请检查助手和 USB 后重新连接。');
+          if (!stopped) fail(DISCONNECTED);
           };
           timeout = global.setTimeout(() => fail(CONNECT_MESSAGE), Math.min(45000, session.expiresIn * 1000));
         } catch { fail(CONNECT_MESSAGE); }

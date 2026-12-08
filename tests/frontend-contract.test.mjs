@@ -9,7 +9,7 @@ const markup = readFileSync(new URL('app/page.tsx', root), 'utf8');
 const ids = new Set([...markup.matchAll(/id="([^"]+)"/g)].map(match => match[1]));
 for (const [, id] of script.matchAll(/\$\('([^']+)'\)/g)) assert.ok(ids.has(id), `Markup must supply ${id}`);
 assert.ok(!markup.includes('type="password"') && !script.includes('/api/login'));
-assert.ok(markup.includes('chatGPTSignInPath("/")') && markup.includes('chatGPTSignOutPath("/")'));
+assert.ok(markup.includes('chatGPTSignInPath(homePath)') && markup.includes('chatGPTSignOutPath(homePath)'));
 assert.ok(markup.includes('data-view="bottle"') && markup.includes('蓝牙配网') && markup.includes('连接公开平台'));
 assert.ok(markup.includes('本地 8 位配对码') && markup.includes('32 位云端绑定码') && markup.includes('10 分钟内有效'));
 assert.ok(markup.includes('USB 连接方式（兼容）') && markup.includes('/downloads/GuangfanConnector.zip'));

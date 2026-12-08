@@ -38,3 +38,7 @@ nav{display:flex;flex-direction:column;gap:8px}.nav-item{background:transparent;
 .threegs-sync h2{margin:0;font-size:1.1rem}
 .threegs-sync #threegs-live-status{font-size:.875rem;color:#244f36;overflow-wrap:anywhere}
 @media(max-width:760px){.threegs-workbench{grid-template-columns:1fr}.threegs-sync{order:-1}.threegs-stage{border-radius:14px}}
+
+.console-language-link{font-size:.875rem;white-space:nowrap}
+.welcome-copy .console-language-link{margin-top:16px}
+@media(max-width:760px){.account .console-language-link{padding:8px 11px}}

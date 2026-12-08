@@ -12,7 +12,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const media = (id = 'preset', state = 'ready') => ({ id, state, original: fileName, bytes, width: 800, height: 1280, kind: 'video', title: fileName, duration: 26 });
 const screen = (id, online = true) => ({ id, name: id, online, status: { connected: online, transport: 'wifi', display: { available: true, size: '800x1280' }, volume: 35, loop: false } });
 
-function harness() {
+function harness(language = 'zh-CN') {
   const nodes = new Map(), preferences = new Map(), calls = [], uploads = [], timers = new Map();
   const liveStarts = [], liveStops = [], livePreviews = [];
   let remote = { media: [], trash: [], devices: [screen('frame-a')], jobs: [] };
@@ -38,6 +38,7 @@ function harness() {
   };
   const nav = ['playback', 'all', 'video', 'image', 'manage', 'bottle'].map(view => Object.assign(new Node('button'), { dataset: { view } }));
   const document = {
+    documentElement: { lang: language },
     getElementById: get, createElement: tag => new Node(tag),
     querySelectorAll: selector => selector === '[data-view]' ? nav : [],
     querySelector: selector => get(selector), addEventListener() {}, body: new Node('body'), activeElement: null
@@ -119,6 +120,15 @@ assert.equal(h.assetFetches(), 0, 'Visiting never imports or downloads the video
 h.exec("setView('all')");
 assert.equal(h.get('bottle-scene').src, 'about:blank', 'Leaving stops the WebGL and audio document');
 h.exec("setView('bottle')");
+
+const english = harness('en');
+assert.equal(english.get('signin').href, '/signin-with-chatgpt?return_to=%2F%3Flang%3Den%23bottle');
+await english.login();
+assert.equal(english.get('bottle-scene').src, '/bottle-voyage/index.html?lang=en');
+assert.equal(english.get('bottle-device').children[0].textContent.includes('frame-a'), true);
+english.exec("setView('threegs')");
+assert.equal(english.get('page-title').textContent, 'ThreeGS Viewer');
+assert.match(english.get('threegs-scene').src, /[&?]lang=en$/);
 
 // An explicit save succeeds with an offline frame and serializes repeat clicks.
 h.remote().devices[0].online = false; h.remote().devices[0].status.connected = false;

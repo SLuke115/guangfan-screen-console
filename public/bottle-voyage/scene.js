@@ -1,6 +1,45 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id), T=THREE, PI=Math.PI, TAU=PI*2;
+const query=new URLSearchParams(location.search), english=query.get('lang')==='en';
+const copy=(zh,en)=>english?en:zh;
+const labels={
+ pause:copy('暂停','Pause'),
+ resume:copy('继续','Resume'),
+ soundOn:copy('声音：开启','Sound on'),
+ soundOff:copy('声音：关闭','Sound off'),
+ chapters:copy(
+  ['01 / 珊瑚湾启航','02 / 风暴中的微光','03 / 灯塔引航','04 / 雨后归港'],
+  ['01 / Departing Coral Bay','02 / A Glimmer in the Storm','03 / Guided by the Lighthouse','04 / Home After the Rain'],
+ ),
+ explore:copy(
+  ['晴天 · 自由探索','海风 · 自由探索','雨中 · 自由探索','雷暴 · 自由探索'],
+  ['Clear skies · Free exploration','Sea breeze · Free exploration','Rain · Free exploration','Thunderstorm · Free exploration'],
+ ),
+};
+if(english){
+ document.documentElement.lang='en';
+ document.title='The Amber Passage';
+ $('art').setAttribute('aria-label','Interactive ship-in-a-bottle scene');
+ $('controls').setAttribute('aria-label','Scene controls');
+ const controls={
+  cinema:'Cinema · 26s',
+  stopping:'Exit film',
+  pause:labels.pause,
+  reset:'Reset view',
+  fullscreen:'Full screen',
+  sound:labels.soundOff,
+  'sea-label':'Sea conditions',
+  'night-label':'Day and night',
+ };
+ for(const [id,text] of Object.entries(controls))$(id).textContent=text;
+ const weather=$('weather');
+ weather.setAttribute('aria-label','Weather');
+ ['Clear','Windy','Rain','Thunderstorm'].forEach((name,index)=>{weather.options[index].textContent=name;});
+ document.querySelector('.tips').textContent='Drag to orbit · Right-drag to pan · Scroll to zoom · Esc to exit the film';
+ document.querySelector('footer .title').textContent=document.title;
+ document.querySelector('footer .subtitle').textContent='';
+}
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const mix=(a,b,t)=>a+(b-a)*t, smooth=(a,b,x)=>{const p=clamp((x-a)/(b-a));return p*p*(3-2*p)};
 const C={cream:0xf5ead8,mint:0x67c9b7,coral:0xe97867,lavender:0xa69acb,plum:0x252542,amber:0xffc975};
@@ -14,7 +53,7 @@ const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuf
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(initialSize.width,initialSize.height);renderer.setClearColor(0,0);
 renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
-art.appendChild(renderer.domElement);renderer.domElement.setAttribute('aria-label','可交互的瓶中帆船三维场景');
+art.appendChild(renderer.domElement);renderer.domElement.setAttribute('aria-label',copy('可交互的瓶中帆船三维场景','Interactive 3D ship-in-a-bottle scene'));
 const hemi=new T.HemisphereLight(0xfff4dc,0x667e87,2.2);scene.add(hemi);
 const sun=new T.DirectionalLight(0xffdfb5,3.7);sun.position.set(-7,14,10);sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);Object.assign(sun.shadow.camera,{left:-7,right:7,top:15,bottom:-2,near:.5,far:40});sun.shadow.bias=-.00025;sun.shadow.normalBias=.035;scene.add(sun);
 const fill=new T.DirectionalLight(0xb6e9e2,1.6);fill.position.set(6,8,-6);scene.add(fill);
@@ -113,7 +152,7 @@ function cameraFit(az,elev,zoom=1,panX=0,panY=0){let target=new T.Vector3(panX,6
  for(let k=0;k<130;k++){camera.position.copy(target).addScaledVector(direction,d);camera.lookAt(target);camera.updateMatrixWorld();bounds={minX:10,maxX:-10,minY:10,maxY:-10};for(let p of safetyPoints){let q=p.clone().project(camera);bounds.minX=Math.min(bounds.minX,q.x);bounds.maxX=Math.max(bounds.maxX,q.x);bounds.minY=Math.min(bounds.minY,q.y);bounds.maxY=Math.max(bounds.maxY,q.y)}if(bounds.minX>=-.86&&bounds.maxX<=.86&&bounds.minY>=-.81&&bounds.maxY<=.87)break;d*=1.025;}
  camera.position.copy(target).addScaledVector(direction,d*zoom);camera.lookAt(target);camera.updateMatrixWorld();const final={minX:10,maxX:-10,minY:10,maxY:-10};for(let p of safetyPoints){let q=p.clone().project(camera);final.minX=Math.min(final.minX,q.x);final.maxX=Math.max(final.maxX,q.x);final.minY=Math.min(final.minY,q.y);final.maxY=Math.max(final.maxY,q.y)}lastBounds=final;return d*zoom;
 }
-const settings={weather:0,sea:.3,night:0},manualState={time:0,paused:false},exportMode=new URLSearchParams(location.search).has('render');if(exportMode)document.body.classList.add('render');
+const settings={weather:0,sea:.3,night:0},manualState={time:0,paused:false},exportMode=query.has('render');if(exportMode)document.body.classList.add('render');
 let playing=false,saved=null,filmTime=0,clockLast=0,drag=null,soundOn=false,external=false;
 const audio=new Audio();audio.src='soundtrack.m4a';audio.preload='metadata';audio.volume=.75;audio.loop=false;
 // Manual weather uses a tiny synthesizer, so its sound follows the controls
@@ -166,17 +205,17 @@ let metadata={};function renderAt(t,cinema=false){
  beam.position.copy(beaconPosition).addScaledVector(beamDir,2.6);beam.quaternion.setFromUnitVectors(new T.Vector3(0,-1,0),beamDir);beamMat.uniforms.power.value=w.night*(.9+.1*Math.sin(t*3));beaconGlow.material.opacity=.2+w.night*.8;lens.material.emissiveIntensity=.6+w.night*4;
  if(cinema){let pp=clamp(t/26),travel=pp+.024*Math.sin(TAU*pp)-.01*Math.sin(TAU*pp*2);cameraFit(defaultView.az+TAU*travel-.40*Math.sin(PI*smooth(14,23,t)),.17+.055*Math.sin(TAU*pp)+.045*Math.sin(TAU*pp*2),1.015+.018*Math.sin(PI*pp)**2);}
  else cameraFit(view.az,view.elev,view.zoom,view.panX,view.panY);
- $('chapter').textContent=cinema?(t<7?'01 / 珊瑚湾启航':t<16?'02 / 风暴中的微光':t<21?'03 / 灯塔引航':'04 / 雨后归港'):['晴天 · 自由探索','海风 · 自由探索','雨中 · 自由探索','雷暴 · 自由探索'][settings.weather];
+ $('chapter').textContent=cinema?labels.chapters[t<7?0:t<16?1:t<21?2:3]:labels.explore[settings.weather];
  renderer.render(scene,camera);metadata={t,cinema,...w,boat:p,amplitude:amp,boatBottom:WATER+boatH/total+ship.hullBottom-.22,seabedTop:1.25,bounds:lastBounds,az:cinema?defaultView.az+TAU*(clamp(t/26)+.024*Math.sin(TAU*clamp(t/26))-.01*Math.sin(TAU*clamp(t/26)*2))-.40*Math.sin(PI*smooth(14,23,t)):view.az,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles};return metadata;
 }
 function snapshot(){return {view:{...view},settings:{...settings},time:manualState.time,paused:manualState.paused,soundOn}}
-function restore(state){Object.assign(view,state.view);Object.assign(settings,state.settings);manualState.time=state.time;manualState.paused=state.paused;soundOn=state.soundOn;$('sound').textContent=soundOn?'声音：开启':'声音：关闭';$('weather').value=settings.weather;$('sea').value=settings.sea;$('night').value=settings.night;$('pause').textContent=manualState.paused?'继续':'暂停';}
+function restore(state){Object.assign(view,state.view);Object.assign(settings,state.settings);manualState.time=state.time;manualState.paused=state.paused;soundOn=state.soundOn;$('sound').textContent=soundOn?labels.soundOn:labels.soundOff;$('weather').value=settings.weather;$('sea').value=settings.sea;$('night').value=settings.night;$('pause').textContent=manualState.paused?labels.resume:labels.pause;}
 function stopCinema(restoreView=true){if(!playing)return;playing=false;document.body.classList.remove('playing');audio.pause();if(saved&&restoreView)restore(saved);saved=null;renderAt(manualState.time,false);}
-function startCinema(){if(playing)stopCinema();saved=snapshot();filmTime=0;manualState.paused=false;$('pause').textContent='暂停';playing=true;document.body.classList.add('playing');if(soundOn){audio.currentTime=0;audio.play().catch(()=>{})}renderAt(0,true)}
-$('cinema').onclick=startCinema;$('stopping').onclick=()=>stopCinema();$('reset').onclick=()=>{stopCinema();Object.assign(view,defaultView);Object.assign(settings,{weather:0,sea:.3,night:0});manualState.time=0;manualState.paused=false;$('weather').value=0;$('sea').value=.3;$('night').value=0;$('pause').textContent='暂停';renderAt(0,false)};
-$('pause').onclick=()=>{if(playing){manualState.paused=!manualState.paused;if(soundOn)manualState.paused?audio.pause():audio.play().catch(()=>{})}else manualState.paused=!manualState.paused;$('pause').textContent=manualState.paused?'继续':'暂停'};
+function startCinema(){if(playing)stopCinema();saved=snapshot();filmTime=0;manualState.paused=false;$('pause').textContent=labels.pause;playing=true;document.body.classList.add('playing');if(soundOn){audio.currentTime=0;audio.play().catch(()=>{})}renderAt(0,true)}
+$('cinema').onclick=startCinema;$('stopping').onclick=()=>stopCinema();$('reset').onclick=()=>{stopCinema();Object.assign(view,defaultView);Object.assign(settings,{weather:0,sea:.3,night:0});manualState.time=0;manualState.paused=false;$('weather').value=0;$('sea').value=.3;$('night').value=0;$('pause').textContent=labels.pause;renderAt(0,false)};
+$('pause').onclick=()=>{if(playing){manualState.paused=!manualState.paused;if(soundOn)manualState.paused?audio.pause():audio.play().catch(()=>{})}else manualState.paused=!manualState.paused;$('pause').textContent=manualState.paused?labels.resume:labels.pause};
 for(let id of['weather','sea','night'])$(id).oninput=()=>{stopCinema();settings[id]=Number($(id).value);renderAt(manualState.time,false)};
-$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'声音：开启':'声音：关闭';if(soundOn)enableAmbience();syncAmbience();if(playing&&soundOn&&!manualState.paused){audio.currentTime=filmTime;audio.play().catch(()=>{})}else audio.pause();};
+$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?labels.soundOn:labels.soundOff;if(soundOn)enableAmbience();syncAmbience();if(playing&&soundOn&&!manualState.paused){audio.currentTime=filmTime;audio.play().catch(()=>{})}else audio.pause();};
 $('fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
 const canvas=renderer.domElement;canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==2)return;e.preventDefault();if(playing){let p=camera.position.clone(),target=new T.Vector3(0,6.25,0),v=p.sub(target),d=v.length(),takeAz=Math.atan2(v.z,v.x),takeElev=Math.asin(v.y/d);stopCinema(false);Object.assign(view,{az:takeAz,elev:takeElev,zoom:1.03,panX:0,panY:0});}drag={id:e.pointerId,x:e.clientX,y:e.clientY,button:e.button};canvas.setPointerCapture(e.pointerId)});

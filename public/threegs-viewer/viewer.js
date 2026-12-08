@@ -3,18 +3,20 @@
 
   // MIT-licensed PlayCanvas engine. Specimens are fetched from their publisher.
   const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/playcanvas@2.15.0/build/playcanvas.min.mjs';
+  const english = new URLSearchParams(location.search).get('lang') === 'en';
+  const copy = (zh, en) => english ? en : zh;
   const SPECIMENS = [
     {
-      id: '82', name: '夜木蜂', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog',
+      id: '82', name: copy('夜木蜂', 'Night-flying Carpenter Bee'), model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog',
       center: [0, .2, -1.5], upright: [0, 0, 268.35], orbitDistance: 126, spinDistance: 106,
     },
     {
-      id: '125', name: '大紫蛱蝶', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F106_250a66cdf2694dceb2f1809e2b4b06d6.sog',
+      id: '125', name: copy('大紫蛱蝶', 'Great Purple Emperor'), model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F106_250a66cdf2694dceb2f1809e2b4b06d6.sog',
       center: [-.181, -.477, 1.329], upright: [-92.04, .04, -93.62], orbit: [-92.04, .04, -93.62],
       home: { yaw: .2, pitch: .1 }, orbitDistance: 120, spinDistance: 110,
     },
     {
-      id: '3', name: '中华扁锹甲', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F002%20%E4%B8%AD%E5%8D%8E%E6%89%81%E9%94%B9%E7%94%B2%20%E6%A8%A1%E5%9E%8B_c25f9ffb78984a688ba5abeda6a6b6a8.sog',
+      id: '3', name: copy('中华扁锹甲', 'Chinese Flat Stag Beetle'), model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F002%20%E4%B8%AD%E5%8D%8E%E6%89%81%E9%94%B9%E7%94%B2%20%E6%A8%A1%E5%9E%8B_c25f9ffb78984a688ba5abeda6a6b6a8.sog',
       center: [-1.336, -2.749, .102], upright: [-88.12, 6.09, -89.01], orbitDistance: 76, spinDistance: 84,
     },
   ];
@@ -30,9 +32,16 @@
   const display = window.ThreeGS = {
     canvas, state: 'loading', error: null, rotationMode: 'off', specimenId: profile.id,
     catalog: SPECIMENS.map(({ id, name }) => ({
-      id, name, source: `https://www.narrowgate.space/index.html#/insect?id=${id}&lang=zh-CN`,
+      id, name, source: `https://www.narrowgate.space/index.html#/insect?id=${id}&lang=${english ? 'en-US' : 'zh-CN'}`,
     })),
   };
+  if (english) {
+    document.documentElement.lang = 'en';
+    document.querySelector('.viewer').setAttribute('aria-label', 'Interactive 3D insect specimen');
+    reset.textContent = 'Reset view';
+    status.textContent = `Loading ${profile.name}…`;
+    labelSpecimen(profile.name);
+  }
   const view = { ...HOME, distance: profile.orbitDistance };
   let app;
   let camera;
@@ -44,6 +53,14 @@
   let pointer = null;
   let lastX = 0;
   let lastY = 0;
+
+  function labelSpecimen(name) {
+    document.title = `${name} · 3DGS`;
+    canvas.setAttribute('aria-label', copy(
+      `${name}。拖动旋转，滚轮缩放。键盘方向键也可旋转。`,
+      `${name}. Drag to orbit, scroll to zoom, or use the arrow keys to rotate.`,
+    ));
+  }
 
   function fail(message, cause) {
     display.state = 'error';
@@ -145,9 +162,9 @@
           return;
         }
         if (performance.now() < deadline) setTimeout(check, 120);
-        else fail('标本已下载，但画面还未渲染。请切换标本或刷新后重试。');
+        else fail(copy('标本已下载，但画面还未渲染。请切换标本或刷新后重试。', 'The specimen downloaded, but it could not be rendered. Switch specimens or refresh the page.'));
       } catch (error) {
-        fail('标本画面无法用于相框同步。', error);
+        fail(copy('标本画面无法用于相框同步。', 'This specimen could not be sent to the frame.'), error);
       }
     }
     requestAnimationFrame(check);
@@ -157,7 +174,7 @@
     display.state = 'loading';
     display.error = null;
     display.specimenId = next.id;
-    status.textContent = `正在加载${next.name}…`;
+    status.textContent = copy(`正在加载${next.name}…`, `Loading ${next.name}…`);
     status.hidden = false;
     reset.hidden = true;
     const asset = new pc.Asset(next.name, 'gsplat', { url: next.model, filename: `${next.id}.sog` });
@@ -170,7 +187,7 @@
       clearTimeout(timeout);
       asset.unload();
       app.assets.remove(asset);
-      const message = `${next.name}加载失败，请检查网络后重试。`;
+      const message = copy(`${next.name}加载失败，请检查网络后重试。`, `Could not load ${next.name}. Check your connection and try again.`);
       if (!specimenAsset) {
         fail(message, error);
         return;
@@ -214,8 +231,7 @@
       specimenPose = pose;
       specimenAsset = asset;
       profile = next;
-      document.title = `${next.name} · 3DGS`;
-      canvas.setAttribute('aria-label', `${next.name}。拖动旋转，滚轮缩放。键盘方向键也可旋转。`);
+      labelSpecimen(next.name);
       resetView();
       confirmRender();
     });
@@ -225,7 +241,7 @@
 
   async function start() {
     const pc = await import(ENGINE_URL).catch((error) => {
-      fail('3D 渲染组件加载失败。请刷新后重试。', error);
+      fail(copy('3D 渲染组件加载失败。请刷新后重试。', 'Could not load the 3D renderer. Refresh the page and try again.'), error);
       return null;
     });
     if (!pc) return;
@@ -256,10 +272,10 @@
       });
       app.start();
       canvas.addEventListener('webglcontextlost', () => {
-        fail('3D 显示连接中断。请刷新后重试。');
+        fail(copy('3D 显示连接中断。请刷新后重试。', 'The 3D display stopped. Refresh the page and try again.'));
       });
     } catch (error) {
-      fail('无法打开 WebGL 3D 展示。', error);
+      fail(copy('无法打开 WebGL 3D 展示。', 'Could not start the WebGL 3D viewer.'), error);
       return;
     }
 
