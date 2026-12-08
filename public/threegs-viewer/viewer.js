@@ -1,26 +1,48 @@
 (() => {
   'use strict';
 
-  // MIT-licensed PlayCanvas engine. The night bee is fetched from its publisher.
+  // MIT-licensed PlayCanvas engine. Specimens are fetched from their publisher.
   const ENGINE_URL = 'https://cdn.jsdelivr.net/npm/playcanvas@2.15.0/build/playcanvas.min.mjs';
-  const MODEL_URL = 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog';
+  const SPECIMENS = [
+    {
+      id: '82', name: '夜木蜂', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F035_a190b46b557e4ffbabcd3739842b776f.sog',
+      center: [0, .2, -1.5], upright: [0, 0, 268.35], orbitDistance: 126, spinDistance: 106,
+    },
+    {
+      id: '125', name: '大紫蛱蝶', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F106_250a66cdf2694dceb2f1809e2b4b06d6.sog',
+      center: [-.181, -.477, 1.329], upright: [-92.04, .04, -93.62], orbit: [-92.04, .04, -93.62],
+      home: { yaw: .2, pitch: .1 }, orbitDistance: 120, spinDistance: 110,
+    },
+    {
+      id: '3', name: '中华扁锹甲', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F002%20%E4%B8%AD%E5%8D%8E%E6%89%81%E9%94%B9%E7%94%B2%20%E6%A8%A1%E5%9E%8B_c25f9ffb78984a688ba5abeda6a6b6a8.sog',
+      center: [-1.336, -2.749, .102], upright: [-88.12, 6.09, -89.01], orbitDistance: 76, spinDistance: 84,
+    },
+    {
+      id: '95', name: '帝王虹蜣螂', model: 'https://storageqiniu1.narrowgate.space/app%2Fbase%2F027_3a66cd2fb3ee4c9a945fabd0b2325215.sog',
+      center: [-.61, -.83, .02], upright: [-90, 0, -90], orbit: [-90, 0, -90],
+      home: { yaw: .2, pitch: .18 }, orbitDistance: 88, spinDistance: 98,
+    },
+  ];
   const WIDTH = 800;
   const HEIGHT = 1280;
   const ORBIT_SECONDS = 30;
   const SPIN_SECONDS = 16;
-  const HOME = { yaw: 0.48, pitch: 0.56, distance: 126 };
-  const UPRIGHT_VIEW = { yaw: 0, pitch: 0, distance: 106 };
-  // The scanned bee points almost along +X after its 180° import correction.
-  const UPRIGHT_ROLL = 268.35;
-  const TARGET = [0, -0.2, -1.5];
+  const HOME = { yaw: 0.48, pitch: 0.56 };
   const canvas = document.getElementById('scene');
   const status = document.getElementById('status');
   const reset = document.getElementById('reset');
-  const display = window.ThreeGS = { canvas, state: 'loading', error: null, rotationMode: 'off' };
-  const view = { ...HOME };
+  let profile = SPECIMENS[0];
+  const display = window.ThreeGS = {
+    canvas, state: 'loading', error: null, rotationMode: 'off', specimenId: profile.id,
+    catalog: SPECIMENS.map(({ id, name }) => ({
+      id, name, source: `https://www.narrowgate.space/index.html#/insect?id=${id}&lang=zh-CN`,
+    })),
+  };
+  const view = { ...HOME, distance: profile.orbitDistance };
   let app;
   let camera;
-  let specimen;
+  let specimenAsset;
+  let specimenPose;
   let spinPivot;
   let upright = false;
   let spinDegrees = 0;
@@ -40,11 +62,11 @@
   function moveCamera() {
     const horizontal = Math.cos(view.pitch) * view.distance;
     camera.setPosition(
-      TARGET[0] + Math.sin(view.yaw) * horizontal,
-      TARGET[1] + Math.sin(view.pitch) * view.distance,
-      TARGET[2] + Math.cos(view.yaw) * horizontal,
+      Math.sin(view.yaw) * horizontal,
+      Math.sin(view.pitch) * view.distance,
+      Math.cos(view.yaw) * horizontal,
     );
-    camera.lookAt(...TARGET);
+    camera.lookAt(0, 0, 0);
   }
 
   function rotate(horizontal, vertical) {
@@ -54,7 +76,8 @@
   }
 
   function zoom(amount) {
-    view.distance = Math.max(28, Math.min(260, view.distance * Math.exp(amount)));
+    const size = profile.orbitDistance;
+    view.distance = Math.max(size * 28 / 126, Math.min(size * 260 / 126, view.distance * Math.exp(amount)));
     moveCamera();
   }
 
@@ -100,8 +123,9 @@
     upright = display.rotationMode === 'spin';
     spinDegrees = 0;
     spinPivot.setLocalEulerAngles(0, 0, 0);
-    specimen.setLocalEulerAngles(0, 0, upright ? UPRIGHT_ROLL : 180);
-    Object.assign(view, upright ? UPRIGHT_VIEW : HOME);
+    specimenPose.setLocalEulerAngles(...(upright ? profile.upright : profile.orbit || [0, 0, 180]));
+    Object.assign(view, upright ? { yaw: 0, pitch: 0, distance: profile.spinDistance }
+      : { ...HOME, ...profile.home, distance: profile.orbitDistance });
     moveCamera();
   }
 
@@ -126,12 +150,70 @@
           return;
         }
         if (performance.now() < deadline) setTimeout(check, 120);
-        else fail('夜木蜂已下载，但画面还未渲染。请刷新后重试。');
+        else fail('标本已下载，但画面还未渲染。请切换标本或刷新后重试。');
       } catch (error) {
-        fail('夜木蜂画面无法用于相框同步。', error);
+        fail('标本画面无法用于相框同步。', error);
       }
     }
     requestAnimationFrame(check);
+  }
+
+  function loadSpecimen(pc, next) {
+    display.state = 'loading';
+    display.error = null;
+    display.specimenId = next.id;
+    status.textContent = `正在加载${next.name}…`;
+    status.hidden = false;
+    reset.hidden = true;
+    const asset = new pc.Asset(next.name, 'gsplat', { url: next.model, filename: `${next.id}.sog` });
+
+    function loadFailed(error) {
+      asset.unload();
+      app.assets.remove(asset);
+      const message = `${next.name}加载失败，请检查网络后重试。`;
+      if (!specimenAsset) {
+        fail(message, error);
+        return;
+      }
+      display.state = 'ready';
+      display.specimenId = profile.id;
+      display.error = message;
+      status.hidden = true;
+      reset.hidden = false;
+    }
+
+    asset.once('error', loadFailed);
+    asset.once('load', () => {
+      const pivot = new pc.Entity('标本自转轴');
+      const pose = new pc.Entity('标本朝向');
+      try {
+        const model = new pc.Entity(next.name);
+        model.addComponent('gsplat', { asset });
+        model.setLocalPosition(...next.center.map(value => -value));
+        pose.addChild(model);
+        pivot.addChild(pose);
+        app.root.addChild(pivot);
+      } catch (error) {
+        pivot.destroy();
+        loadFailed(error);
+        return;
+      }
+      if (specimenAsset) {
+        spinPivot.destroy();
+        specimenAsset.unload();
+        app.assets.remove(specimenAsset);
+      }
+      spinPivot = pivot;
+      specimenPose = pose;
+      specimenAsset = asset;
+      profile = next;
+      document.title = `${next.name} · 3DGS`;
+      canvas.setAttribute('aria-label', `${next.name}。拖动旋转，滚轮缩放。键盘方向键也可旋转。`);
+      resetView();
+      confirmRender();
+    });
+    app.assets.add(asset);
+    app.assets.load(asset);
   }
 
   async function start() {
@@ -174,25 +256,12 @@
       return;
     }
 
-    const splat = new pc.Asset('夜木蜂', 'gsplat', { url: MODEL_URL, filename: 'night-bee.sog' });
-    splat.once('error', (error) => fail('夜木蜂数据加载失败。请检查网络后刷新。', error));
-    splat.once('load', () => {
-      try {
-        spinPivot = new pc.Entity('标本自转轴');
-        spinPivot.setLocalPosition(...TARGET);
-        specimen = new pc.Entity('夜木蜂');
-        specimen.addComponent('gsplat', { asset: splat });
-        specimen.setLocalPosition(-TARGET[0], -TARGET[1], -TARGET[2]);
-        specimen.setLocalEulerAngles(0, 0, 180);
-        spinPivot.addChild(specimen);
-        app.root.addChild(spinPivot);
-        confirmRender();
-      } catch (error) {
-        fail('夜木蜂已下载，但无法渲染。', error);
-      }
-    });
-    app.assets.add(splat);
-    app.assets.load(splat);
+    display.selectSpecimen = (id) => {
+      if (display.state === 'loading' || (display.state === 'ready' && display.specimenId === id)) return;
+      const next = SPECIMENS.find(specimen => specimen.id === id);
+      if (next) loadSpecimen(pc, next);
+    };
+    loadSpecimen(pc, profile);
   }
 
   void start();

@@ -53,7 +53,7 @@ function renderLists(){
   document.querySelectorAll('[data-view]').forEach(node=>{const active=node.dataset.view===view;node.classList.toggle('active',active);node.setAttribute('aria-current',active?'page':'false');});
   $('workspace').dataset.view=view;
   $('page-title').textContent=viewTitles[view];
-  $('page-description').textContent=view==='threegs'?'旋转、缩放，观察夜木蜂标本。':view==='bottle'?'自由操控瓶中世界，让相框实时跟随你的视角。':view==='playback'?'播放、轮播与循环设置，集中管理。':view==='manage'?'设备文件与素材库管理，备份可恢复。':'选择素材，预览后发送到屏幕。';
+  $('page-description').textContent=view==='threegs'?'旋转、缩放，观察昆虫的三维标本。':view==='bottle'?'自由操控瓶中世界，让相框实时跟随你的视角。':view==='playback'?'播放、轮播与循环设置，集中管理。':view==='manage'?'设备文件与素材库管理，备份可恢复。':'选择素材，预览后发送到屏幕。';
   const stageView=view==='bottle'||view==='threegs';
   $('browse').hidden=stageView||['manage','playback'].includes(view);$('management').hidden=view!=='manage';$('playback').hidden=view!=='playback';$('current-content').hidden=view!=='playback';document.querySelector('.upload-box').hidden=stageView||view==='playback';
   const layout=document.querySelector('.layout');if(layout)layout.hidden=stageView;
@@ -215,13 +215,26 @@ function renderBottleLive(active){
 }
 function renderThreeGSLive(){
   const scene=$('threegs-scene').contentWindow?.ThreeGS;
+  const picker=$('threegs-specimen');
+  if(scene?.catalog&&!picker.dataset.loaded){
+    picker.replaceChildren(...scene.catalog.map(({id,name})=>{
+      const option=element('option',name);option.value=id;return option;
+    }));
+    picker.dataset.loaded='true';
+  }
+  const selectedSpecimen=scene?.catalog?.find(({id})=>id===scene.specimenId);
+  if(selectedSpecimen){
+    picker.value=selectedSpecimen.id;
+    $('threegs-source').href=selectedSpecimen.source;
+  }
+  picker.disabled=!scene?.selectSpecimen||scene.state==='loading';
   const rotationMode=$('threegs-rotation-mode');
   rotationMode.disabled=!csrf||scene?.state!=='ready';
   rotationMode.value=scene?.rotationMode||'off';
   if(bottleLiveOperation?.view==='threegs'&&(!liveTargetMatches(bottleLiveOperation)||scene?.state==='error'))stopBottleLive('场景或相框已变化，实时同步已停止。');
   renderLiveButtons('threegs',Boolean(csrf)&&scene?.state==='ready'&&liveTargetReady());
-  const fallback=!deviceReady()?'等待相框连接。':!liveTargetReady()?'请通过 USB 连接支持实时同步的相框助手。':scene?.state==='ready'?'准备就绪，可以开始同步。':'正在加载夜木蜂模型…';
-  const message=scene?.state==='error'?scene.error:liveInfo.threegs.message||fallback;
+  const fallback=!deviceReady()?'等待相框连接。':!liveTargetReady()?'请通过 USB 连接支持实时同步的相框助手。':scene?.state==='ready'?'准备就绪，可以开始同步。':'正在加载三维标本…';
+  const message=scene?.error||liveInfo.threegs.message||fallback;
   if($('threegs-live-status').textContent!==message)$('threegs-live-status').textContent=message;
 }
 async function startBottleLive(mode='bottle'){
@@ -277,6 +290,10 @@ $('bottle-live-start').onclick=()=>startBottleLive();
 $('bottle-live-stop').onclick=()=>{stopBottleLive();bottleLiveAttempted=true;renderBottleLive(true);};
 $('threegs-live-start').onclick=()=>startBottleLive('threegs');
 $('threegs-live-stop').onclick=()=>{stopBottleLive();renderThreeGSLive();};
+$('threegs-specimen').onchange=event=>{
+  $('threegs-scene').contentWindow?.ThreeGS?.selectSpecimen?.(event.currentTarget.value);
+  renderThreeGSLive();
+};
 $('threegs-rotation-mode').onchange=event=>{
   const scene=$('threegs-scene').contentWindow?.ThreeGS;
   if(scene?.state==='ready')scene.rotationMode=event.currentTarget.value;

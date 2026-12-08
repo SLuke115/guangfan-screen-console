@@ -20,12 +20,14 @@ const consoleMarkup = `
     </div>
   </div>
 </section>
-<section id="threegs-studio" aria-label="夜木蜂高斯溅射场景" hidden>
-  <div class="threegs-toolbar"><p>来源 · 窄门数字昆虫档案馆</p><a class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
+<section id="threegs-studio" aria-label="昆虫三维标本体验" hidden>
+  <div class="threegs-toolbar"><p>标本来源 · 窄门 NARROW GATE 数字昆虫档案馆</p><a id="threegs-source" class="button" href="https://www.narrowgate.space/index.html#/insect?id=82&amp;lang=zh-CN" target="_blank" rel="noopener noreferrer">在原站打开</a></div>
   <div class="threegs-workbench">
-    <div class="threegs-stage"><iframe id="threegs-scene" title="可旋转、缩放的夜木蜂高斯溅射场景"></iframe></div>
+    <div class="threegs-stage"><iframe id="threegs-scene" title="可旋转、缩放的昆虫三维标本"></iframe></div>
     <section class="bottle-card bottle-sync-card threegs-sync" aria-label="ThreeGS 相框实时同步">
       <h2>相框实时同步</h2>
+      <label for="threegs-specimen">选择标本</label>
+      <select id="threegs-specimen" disabled><option value="82">夜木蜂</option></select>
       <label for="threegs-device">选择相框</label>
       <select id="threegs-device"><option value="">尚未绑定相框</option></select>
       <div class="bottle-actions"><button id="threegs-live-start" class="primary" type="button" disabled>开始实时同步</button><button id="threegs-live-stop" type="button" hidden>停止同步</button></div>

@@ -345,7 +345,12 @@ const threeGS = harness();
 configureLive(threeGS);
 threeGS.preferences.set('screen-cloud:owner-a:bottle-live-auto', 'off');
 await threeGS.login();
-const bee = { state: 'loading', canvas: { width: 800, height: 1280 }, rotationMode: 'off' };
+const bee = {
+  state: 'loading', canvas: { width: 800, height: 1280 }, rotationMode: 'off', specimenId: '82',
+  catalog: [{ id: '82', name: '夜木蜂', source: 'https://example.test/82' },
+    { id: '125', name: '大紫蛱蝶', source: 'https://example.test/125' }],
+  selectSpecimen(id) { this.specimenId = id; this.state = 'loading'; },
+};
 threeGS.get('threegs-scene').contentWindow = { ThreeGS: bee };
 threeGS.exec("setView('threegs')");
 assert.equal(threeGS.get('threegs-live-start').disabled, true);
@@ -372,6 +377,17 @@ for (const mode of ['orbit', 'spin', 'off']) {
   assert.equal(rotationMode.value, mode);
 }
 assert.equal(liveControls(threeGS).length, 1, 'Changing rotation keeps the same sync session');
+const specimenPicker = threeGS.get('threegs-specimen');
+assert.equal(specimenPicker.disabled, false);
+specimenPicker.value = '125';
+specimenPicker.onchange({ currentTarget: specimenPicker });
+assert.equal(bee.specimenId, '125');
+assert.equal(specimenPicker.disabled, true, 'Repeat selection is disabled while the asset loads');
+assert.equal(threeGS.get('threegs-source').href, 'https://example.test/125');
+bee.state = 'ready';
+threeGS.exec('renderThreeGS()');
+assert.equal(specimenPicker.disabled, false);
+assert.equal(liveControls(threeGS).length, 1, 'Changing specimen keeps the same sync session');
 threeGS.exec("setView('all')");
 assert.equal(threeGS.exec('bottleLiveOperation'), null);
 assert.equal(threeGS.get('threegs-studio').hidden, true);
